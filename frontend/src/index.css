@@ -1,13 +1,111 @@
-@tailwind base; @tailwind components; @tailwind utilities;
-body{font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:#F6FAF8;color:#172622;font-size:16px}
-input,select,textarea{font-size:16px}
-.btn{@apply inline-flex items-center justify-center gap-2 rounded-xl px-5 font-bold transition disabled:opacity-50;min-height:56px}
-.btn-primary{@apply btn bg-primary text-white hover:bg-primarydark}
-.btn-accent{@apply btn bg-accent text-black hover:brightness-95}
-.btn-light{@apply btn bg-primarylight text-primarydark hover:brightness-95}
-.btn-danger{@apply btn bg-danger text-white hover:brightness-95}
-.btn-small{min-height:44px;padding:.45rem .9rem;font-size:.95rem}
-.card{@apply bg-white rounded-2xl shadow-sm border border-emerald-900/10 p-5}
-.input{@apply w-full rounded-xl border border-slate-300 bg-white px-4 py-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/30;min-height:52px}
-.label{@apply block font-bold mb-1 text-slate-700}
-.badge{@apply inline-flex rounded-full px-3 py-1 text-sm font-bold}
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --brand-forest: #18332f;
+  --brand-teal: #087f68;
+  --brand-teal-hover: #066653;
+  --brand-mint: #d7eee7;
+  --brand-canvas: #f4f7f5;
+  --brand-surface: #ffffff;
+  --brand-border: #d4e0dc;
+  --brand-ink: #18332f;
+  --brand-muted: #4a5d59;
+  --brand-danger: #b93838;
+  --brand-accent: #e6a229;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+    background-color: var(--brand-canvas);
+    color: var(--brand-ink);
+    font-size: 16px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  summary,
+  [tabindex] {
+    &:focus-visible {
+      outline: 3px solid var(--brand-teal);
+      outline-offset: 2px;
+    }
+  }
+}
+
+.btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl px-5 font-bold transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed;
+  min-height: 52px;
+}
+
+.btn-primary {
+  @apply btn bg-primary text-white hover:bg-brand-teal-dark;
+}
+
+.btn-accent {
+  @apply btn bg-accent text-brand-forest hover:brightness-95;
+}
+
+.btn-light {
+  @apply btn bg-primarylight text-brand-forest hover:bg-[#c5e6dc];
+}
+
+.btn-danger {
+  @apply btn bg-danger text-white hover:bg-[#9c2d2d];
+}
+
+.btn-small {
+  min-height: 44px;
+  padding: 0.45rem 0.95rem;
+  font-size: 0.95rem;
+}
+
+.card {
+  @apply bg-white rounded-2xl border border-brand-border shadow-card p-5;
+}
+
+.input {
+  @apply w-full rounded-xl border border-brand-border bg-white px-4 py-3 text-ink placeholder:text-slate-400 transition-colors duration-150 focus:border-primary focus:ring-2 focus:ring-primary/25 focus:outline-none;
+  min-height: 50px;
+}
+
+.label {
+  @apply block font-semibold mb-1.5 text-brand-forest;
+}
+
+.badge {
+  @apply inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-semibold;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
