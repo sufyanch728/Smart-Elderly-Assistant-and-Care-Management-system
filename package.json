@@ -1,0 +1,23 @@
+{
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "name": "smart-elderly-react-supabase",
+  "private": true,
+  "scripts": {
+    "build": "npm run build -w frontend",
+    "dev": "concurrently -n api,web -c teal,amber \"npm run dev -w backend\" \"npm run dev -w frontend\"",
+    "start": "npm run start -w backend",
+    "test:api": "node tests/api-test.mjs",
+    "test": "node tests/run-tests.mjs",
+    "test:supabase": "node --env-file=backend/.env tests/supabase-security-test.mjs"
+  },
+  "version": "1.0.0",
+  "workspaces": [
+    "frontend",
+    "backend"
+  ]
+}
