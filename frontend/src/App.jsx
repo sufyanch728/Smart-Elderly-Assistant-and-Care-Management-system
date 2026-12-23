@@ -3,6 +3,7 @@ import { api, post, put, patch, del, SESSION_EXPIRED_EVENT } from './api.js';
 import { Badge, Field, useData, LoadState, Empty, Stat } from './ui.jsx';
 import { BrandLogo } from './components/BrandLogo.jsx';
 import { DashboardShell } from './components/DashboardShell.jsx';
+import { Avatar, AvatarEditor } from './components/Avatar.jsx';
 
 // ---------- Route-level code splitting ----------
 // Large pages are separate JS chunks so the first screen downloads and parses only what it needs.
@@ -228,7 +229,7 @@ function Notifications(){
       <div className="text-right space-y-2"><Badge>{n.status}</Badge>{n.status==='unread'&&<button className="btn-light btn-small block" onClick={async()=>{await patch(`/api/notifications/${n.id}/read`);reload();}}>Mark read</button>}</div></article>)}</div>
     {!data?<LoadState error={error}/>:!data.notifications?.length&&<Empty text="No notifications."/>}</div>;
 }
-function Profile({user,profiles,reloadProfiles}){
+function Profile({user,profiles,reloadProfiles,onUserChange}){
   const contacts=useData('/api/contacts');
   const [form,setForm]=useState({elderly_id:'',name:'',relationship:'',phone:'',email:'',priority:'1',is_emergency_contact:'true',link_email:''});
   const pid=form.elderly_id||profiles[0]?.id||'';
@@ -283,11 +284,16 @@ function Profile({user,profiles,reloadProfiles}){
     }
   }
 
+  const ownPicture=<div className="card"><AvatarEditor userId={user.id} name={user.name} src={user.avatar_url} title="Your profile picture" onChange={u=>{ if(u) onUserChange?.(u); if(user.role==='elderly') reloadProfiles(); }}/></div>;
+  // Caregivers manage only their own picture here; care profiles and contacts are not theirs to edit.
+  if(user.role==='caregiver') return <div className="space-y-5"><h2 className="text-3xl font-black">👤 My Profile</h2>{ownPicture}</div>;
   return <div className="space-y-5"><h2 className="text-3xl font-black">👤 Profile &amp; Emergency Contacts</h2>
+    {ownPicture}
     {msg&&<div role={msg.type==='error'?'alert':'status'} className={`rounded-xl border p-4 font-semibold ${msg.type==='error'?'border-red-200 bg-red-50 text-red-800':'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>{msg.text}</div>}
     {contacts.error&&<div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800 font-semibold">{contacts.error}</div>}
     <div className="grid lg:grid-cols-2 gap-4">{profiles.map(p=><article key={p.id} className="card space-y-3">
-      <h3 className="text-2xl font-black">{p.name}</h3><p className="text-slate-500">{p.email} · {p.phone} {p.blood_group&&<>· Blood {p.blood_group}</>}</p>
+      <div className="flex items-center gap-3"><Avatar name={p.name} src={p.user?.avatar_url} className="h-14 w-14 rounded-full bg-brand-forest text-white text-lg"/><h3 className="text-2xl font-black min-w-0 break-words">{p.name}</h3></div><p className="text-slate-500">{p.email} · {p.phone} {p.blood_group&&<>· Blood {p.blood_group}</>}</p>
+      {['admin','coordinator'].includes(user.role)&&p.user_id&&p.user_id!==user.id&&<div className="rounded-xl border border-brand-border p-4"><AvatarEditor self={false} userId={p.user_id} name={p.name} src={p.user?.avatar_url} title={'Profile picture of '+(p.name||'this person')} onChange={()=>reloadProfiles()}/></div>}
       <Field label="Address" value={edit[p.id]?.address??p.address??''} onChange={e=>setEdit({...edit,[p.id]:{...edit[p.id],address:e.target.value}})}/>
       <Field label="Assistance requirements" textarea value={edit[p.id]?.assistance_requirements??p.assistance_requirements??''} onChange={e=>setEdit({...edit,[p.id]:{...edit[p.id],assistance_requirements:e.target.value}})}/>
       <Field label="Emergency notes" textarea value={edit[p.id]?.emergency_notes??p.emergency_notes??''} onChange={e=>setEdit({...edit,[p.id]:{...edit[p.id],emergency_notes:e.target.value}})}/>
@@ -398,7 +404,7 @@ export default function App(){
     {
       label:'Account',
       items:[
-        {id:'profile',icon:'user',label:'Profile & Contacts',roles:['elderly','family','admin','coordinator']},
+        {id:'profile',icon:'user',label:user.role==='caregiver'?'My Profile':'Profile & Contacts',roles:['elderly','family','caregiver','admin','coordinator']},
         {id:'feedback',icon:'star',label:'Feedback',roles:['elderly','family','coordinator','admin']},
         {id:'complaints',icon:'messageSquare',label:user.role==='elderly'||user.role==='family'?'Complaint Box':'Complaints',roles:['elderly','family','coordinator','admin']},
       ],
@@ -495,7 +501,7 @@ export default function App(){
     :route==='emergency'?<EmergencyCenter user={user} profiles={profiles}/>
     :route==='transport'?<Transport user={user} profiles={profiles}/>
     :route==='notifications'?<NotificationsCenter user={user} onChanged={notif.reload}/>
-    :route==='profile'?<Profile user={user} profiles={profiles} reloadProfiles={profilesData.reload}/>
+    :route==='profile'?<Profile user={user} profiles={profiles} reloadProfiles={profilesData.reload} onUserChange={u=>setUser(cur=>cur&&cur.id===u.id?{...cur,...u}:cur)}/>
     :route==='feedback'?<FeedbackPage/>
     :(route==='complaints'||route==='complaint-box')&&(user.role==='elderly'||user.role==='family')?<ComplaintBox user={user} go={go} profiles={profiles} onNotificationsChanged={notif.reload}/>
     :(route==='complaints'||route==='complaint-box')&&(user.role==='coordinator'||user.role==='admin')?<ComplaintManagement user={user}/>
