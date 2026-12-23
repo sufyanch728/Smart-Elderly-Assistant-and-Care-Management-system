@@ -4,6 +4,8 @@ import { Badge, Field, useData, LoadState, Empty, Stat } from './ui.jsx';
 import { BrandLogo } from './components/BrandLogo.jsx';
 import { DashboardShell } from './components/DashboardShell.jsx';
 import { Avatar, AvatarEditor } from './components/Avatar.jsx';
+import { AppointmentReminders } from './components/AppointmentReminders.jsx';
+import { addDays, nowInAppZone, scheduleError, transportSlots } from './time.js';
 
 // ---------- Route-level code splitting ----------
 // Large pages are separate JS chunks so the first screen downloads and parses only what it needs.
@@ -150,27 +152,46 @@ function Medications({profiles}){
       <button className="btn-light btn-small" onClick={async()=>{if(confirm('Delete this medication?')){await del(`/api/medications/${m.id}`);reload();}}}>Delete</button></div></article>)}</div>
     {!data?<LoadState error={error}/>:!data.medications?.length&&<Empty text="No medications yet."/>}</div>;
 }
-function Appointments({profiles}){
+// Appointment reminders (read-only) for everyone who can see the elderly person's appointments.
+// Coordinators/admins also get the separate staff-only management tools below the reminders.
+function Appointments({user,profiles}){
   const {data,error,reload}=useData('/api/appointments');
+  const staff=user.role==='coordinator'||user.role==='admin';
+  const [pid,setPid]=useState('');
+  const list=(data?.appointments||[]).filter(a=>!pid||a.elderly_id===pid);
+  const subtitle={elderly:'Your upcoming doctor visits and check-ups.',family:'Doctor visits for the people linked to your account.',caregiver:'Appointments of the elderly people assigned to you.',coordinator:'Upcoming appointments across all elderly people.',admin:'Upcoming appointments across all elderly people.'}[user.role];
+  return <div className="space-y-5"><div><h2 className="text-3xl font-black">📅 Appointment Reminders</h2><p className="text-brand-muted mt-1">{subtitle}</p></div>
+    {profiles.length>1&&<div className="card max-w-md"><Field label="Show reminders for" options={[{value:'',label:'Everyone'},...profiles.map(p=>({value:p.id,label:p.name||'Elderly profile'}))]} value={pid} onChange={e=>setPid(e.target.value)}/></div>}
+    {!data?<LoadState error={error}/>:<AppointmentReminders appointments={list} showElderly={user.role!=='elderly'} emptyText={user.role==='elderly'?'You have no upcoming appointments.':'No upcoming appointments.'}/>}
+    {staff&&<AppointmentManagement profiles={profiles} appointments={data?.appointments||[]} reload={reload}/>}
+  </div>;
+}
+// Staff-only appointment management (existing booking/reschedule/status tools), kept apart from the reminders.
+function AppointmentManagement({profiles,appointments,reload}){
+  const [open,setOpen]=useState(false);
   const [form,setForm]=useState({elderly_id:'',provider:'',location:'',appointment_date:'',appointment_time:'10:00',reason:''}); const pid=form.elderly_id||profiles[0]?.id||'';
   async function create(){ if(!pid){alert('No elderly profile is linked to this account yet.');return;} try{await post('/api/appointments',{...form,elderly_id:pid});reload();}catch(e){alert(e.message);} }
-  return <div className="space-y-5"><h2 className="text-3xl font-black">📅 Appointments</h2>
-    <section className="card space-y-4"><h3 className="text-xl font-black">Book appointment</h3><div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+  return <section className="card space-y-4 border-brand-border" aria-label="Manage appointments">
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-xl font-black">Manage appointments</h3><p className="text-sm text-brand-muted">Coordinator and administrator tools. Changes appear in everyone's reminders.</p></div>
+      <button type="button" className="btn-light" aria-expanded={open} onClick={()=>setOpen(o=>!o)}>{open?'Hide tools':'Show tools'}</button></div>
+    {open&&<>
+    <div className="rounded-xl border border-brand-border p-4 space-y-4"><h4 className="text-lg font-black">Add an appointment</h4><div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
       <Field label="Elderly person" options={profiles.map(p=>({value:p.id,label:p.name||p.id}))} value={pid} onChange={e=>setForm({...form,elderly_id:e.target.value})}/>
       <Field label="Doctor / provider" value={form.provider} onChange={e=>setForm({...form,provider:e.target.value})}/>
-      <Field label="Location" value={form.location} onChange={e=>setForm({...form,location:e.target.value})}/>
+      <Field label="Hospital / clinic" value={form.location} onChange={e=>setForm({...form,location:e.target.value})}/>
       <Field label="Date" type="date" value={form.appointment_date} onChange={e=>setForm({...form,appointment_date:e.target.value})}/>
       <Field label="Time" type="time" value={form.appointment_time} onChange={e=>setForm({...form,appointment_time:e.target.value})}/>
       <Field label="Reason" value={form.reason} onChange={e=>setForm({...form,reason:e.target.value})}/></div>
-      <button className="btn-primary" onClick={create}>Book appointment</button></section>
-    <div className="grid lg:grid-cols-2 gap-4">{(data?.appointments||[]).map(a=><article key={a.id} className="card space-y-2">
-      <div className="flex justify-between"><h3 className="text-xl font-black">{a.provider}</h3><Badge>{a.status}</Badge></div>
-      <p className="text-lg">📅 {a.appointment_date} at {a.appointment_time}</p><p className="text-slate-500">{a.location} · {a.reason}</p>
+      <button className="btn-primary" onClick={create}>Add appointment</button></div>
+    <div className="grid lg:grid-cols-2 gap-4">{appointments.map(a=><article key={a.id} className="rounded-xl border border-brand-border p-4 space-y-2">
+      <div className="flex justify-between gap-2"><h4 className="text-lg font-black">{a.provider}{a.elderly_name&&<span className="font-semibold text-brand-muted"> · {a.elderly_name}</span>}</h4><Badge>{a.status}</Badge></div>
+      <p>📅 {a.appointment_date} at {a.appointment_time}</p><p className="text-slate-500">{a.location} · {a.reason}</p>
       <div className="flex flex-wrap gap-2">
         <button className="btn-light btn-small" onClick={async()=>{const d=prompt('New date YYYY-MM-DD',a.appointment_date);const t=prompt('New time HH:MM',a.appointment_time);if(d&&t){await patch(`/api/appointments/${a.id}/status`,{status:'Rescheduled',appointment_date:d,appointment_time:t});reload();}}}>Reschedule</button>
         {a.status!=='Cancelled'&&<button className="btn-light btn-small" onClick={async()=>{await patch(`/api/appointments/${a.id}/status`,{status:'Cancelled'});reload();}}>Cancel</button>}
         {a.status!=='Completed'&&a.status!=='Cancelled'&&<button className="btn-primary btn-small" onClick={async()=>{await patch(`/api/appointments/${a.id}/status`,{status:'Completed'});reload();}}>Mark completed</button>}
-      </div></article>)}</div>{!data?<LoadState error={error}/>:!data.appointments?.length&&<Empty text="No appointments yet."/>}</div>;
+      </div></article>)}</div></>}
+  </section>;
 }
 function Emergency({user,profiles}){
   const {data,error,reload}=useData('/api/emergency'); const [pid,setPid]=useState(''); const [desc,setDesc]=useState('Emergency help requested from SOS button.');
@@ -192,28 +213,56 @@ function Emergency({user,profiles}){
 }
 function Transport({user,profiles}){
   const {data,error,reload}=useData('/api/transport');
-  const [form,setForm]=useState({elderly_id:'',destination:'',pickup_location:'Home',travel_date:'',travel_time:'09:00',notes:''}); const pid=form.elderly_id||profiles[0]?.id||'';
-  async function create(){try{await post('/api/transport',{...form,elderly_id:pid});reload();}catch(e){alert(e.message);}}
+  // Re-evaluate 'now' (Asia/Karachi) every minute so past time slots disappear while the page is open.
+  const [now,setNow]=useState(()=>nowInAppZone());
+  useEffect(()=>{ const t=setInterval(()=>setNow(nowInAppZone()),60000); return()=>clearInterval(t); },[]);
+  const [form,setForm]=useState(()=>{ const n=nowInAppZone(); const d=transportSlots(n.date,n).length?n.date:addDays(n.date,1); return {elderly_id:'',destination:'',pickup_location:'Home',travel_date:d,travel_time:transportSlots(d,n)[0]||'',notes:''}; });
+  const [msg,setMsg]=useState(null); const [saving,setSaving]=useState(false);
+  const pid=form.elderly_id||profiles[0]?.id||'';
+  const slots=transportSlots(form.travel_date,now);
+  const timeError=form.travel_date?scheduleError(form.travel_date,form.travel_time,now):null;
+  // Next 14 days with at least one free slot, for quick selection.
+  const quickDates=Array.from({length:14},(_,i)=>addDays(now.date,i)).filter(d=>transportSlots(d,now).length).slice(0,7);
+  function setDate(d){ const s=transportSlots(d,nowInAppZone()); setMsg(null); setForm(f=>({...f,travel_date:d,travel_time:s.includes(f.travel_time)?f.travel_time:(s[0]||'')})); }
+  async function create(){
+    const err=!form.destination.trim()?'Please enter the destination.':scheduleError(form.travel_date,form.travel_time,nowInAppZone());
+    if(err){ setMsg({type:'error',text:err}); return; }
+    setSaving(true); setMsg(null);
+    try{ await post('/api/transport',{...form,elderly_id:pid}); setMsg({type:'success',text:'Transport request submitted.'}); setForm(f=>({...f,destination:'',notes:''})); reload(); }
+    catch(e){ setMsg({type:'error',text:e.message||'Could not submit the request.'}); }
+    finally{ setSaving(false); }
+  }
+  async function reschedule(t){
+    const d=prompt('New date (YYYY-MM-DD)',t.travel_date); if(!d) return; const tm=prompt('New time (HH:MM, 24-hour)',t.travel_time); if(!tm) return;
+    const err=scheduleError(d.trim(),tm.trim(),nowInAppZone()); if(err){ alert(err); return; }
+    try{ await patch(`/api/transport/${t.id}`,{travel_date:d.trim(),travel_time:tm.trim()}); reload(); }catch(e){ alert(e.message); }
+  }
   return <div className="space-y-5"><h2 className="text-3xl font-black">🚗 Transportation &amp; My Trips</h2>
-    {(user.role==='elderly'||user.role==='family')&&<section className="card space-y-4"><h3 className="text-xl font-black">Request transport</h3><div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    {(user.role==='elderly'||user.role==='family')&&<section className="card space-y-4" aria-label="Request transport"><h3 className="text-xl font-black">Request transport</h3>
+      <p className="text-sm text-brand-muted">Choose a future date and time (Pakistan time). Times that have already passed are not shown.</p>
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
       <Field label="Elderly person" options={profiles.map(p=>({value:p.id,label:p.name||p.id}))} value={pid} onChange={e=>setForm({...form,elderly_id:e.target.value})}/>
       <Field label="Destination" value={form.destination} onChange={e=>setForm({...form,destination:e.target.value})}/>
       <Field label="Pickup location" value={form.pickup_location} onChange={e=>setForm({...form,pickup_location:e.target.value})}/>
-      <Field label="Date" type="date" value={form.travel_date} onChange={e=>setForm({...form,travel_date:e.target.value})}/>
-      <Field label="Time" type="time" value={form.travel_time} onChange={e=>setForm({...form,travel_time:e.target.value})}/>
+      <Field label="Date" type="date" min={now.date} value={form.travel_date} onChange={e=>setDate(e.target.value)}/>
+      <Field label="Time" options={slots.length?[...(slots.includes(form.travel_time)?[]:[{value:'',label:'Choose a time'}]),...slots.map(t=>({value:t,label:fmtTime(t)}))]:[{value:'',label:'No times left on this date'}]} value={slots.includes(form.travel_time)?form.travel_time:''} onChange={e=>{setMsg(null);setForm({...form,travel_time:e.target.value});}}/>
       <Field label="Notes" value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/></div>
-      <button className="btn-primary" onClick={create}>Submit transport request</button></section>}
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Available dates">{quickDates.map(d=><button key={d} type="button" aria-pressed={form.travel_date===d} className={`rounded-xl border px-3 py-2 min-h-[44px] text-sm font-bold ${form.travel_date===d?'border-primary bg-brand-mint/60 text-brand-forest':'border-brand-border bg-white text-brand-muted hover:bg-brand-canvas'}`} onClick={()=>setDate(d)}>{quickDateLabel(d,now.date)} <span className="font-semibold">· {transportSlots(d,now).length} times</span></button>)}</div>
+      {(timeError||msg)&&<p role={(msg?.type||'error')==='error'?'alert':'status'} className={`rounded-xl border p-3 text-sm font-semibold ${(msg?.type||'error')==='error'?'border-red-200 bg-red-50 text-red-800':'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>{msg?.text||(slots.length?timeError:'There are no times left on this date. Please choose another date.')}</p>}
+      <button className="btn-primary" disabled={saving||Boolean(timeError)} onClick={create}>{saving?'Submitting…':'Submit transport request'}</button></section>}
     <div className="grid lg:grid-cols-2 gap-4">{(data?.trips||[]).map(t=><article key={t.id} className="card space-y-2">
       <div className="flex justify-between"><h3 className="text-xl font-black">{t.destination}</h3><Badge>{t.status}</Badge></div>
       <p>From {t.pickup_location} · {t.travel_date} at {t.travel_time}</p><p className="text-slate-500">Elderly: {t.elderly_name} {t.assigned_provider&&<>· Provider: <b>{t.assigned_provider}</b></>} {t.notes&&<>· {t.notes}</>}</p>
       {(user.role==='coordinator'||user.role==='admin')&&<div className="flex flex-wrap gap-2">
         <button className="btn-primary btn-small" onClick={async()=>{const p=prompt('Transport provider / driver name');if(p){await patch(`/api/transport/${t.id}`,{assigned_provider:p,status:'Assigned'});reload();}}}>Assign provider</button>
+        {!['Completed','Cancelled'].includes(t.status)&&<button className="btn-light btn-small" onClick={()=>reschedule(t)}>Reschedule</button>}
         <button className="btn-light btn-small" onClick={async()=>{await patch(`/api/transport/${t.id}`,{status:'In Progress'});reload();}}>Start trip</button>
         <button className="btn-light btn-small" onClick={async()=>{await patch(`/api/transport/${t.id}`,{status:'Completed'});reload();}}>Complete</button>
         <button className="btn-light btn-small" onClick={async()=>{await patch(`/api/transport/${t.id}`,{status:'Cancelled'});reload();}}>Cancel</button></div>}
     </article>)}</div>{!data?<LoadState error={error}/>:!data.trips?.length&&<Empty text="No transport requests yet."/>}</div>;
 }
-
+const fmtTime=t=>{ const [h,m]=t.split(':').map(Number); return `${h%12||12}:${String(m).padStart(2,'0')} ${h>=12?'PM':'AM'}`; };
+function quickDateLabel(d,today){ if(d===today) return 'Today'; if(d===addDays(today,1)) return 'Tomorrow'; return new Date(`${d}T00:00:00`).toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'}); }
 function Notifications(){
   const {data,error,reload}=useData('/api/notifications'); const prefs=useData('/api/notification-preferences');
   const p=prefs.data?.preferences||{};
@@ -396,7 +445,7 @@ export default function App(){
         {id:'requests',icon:'requests',label:'Requests',roles:['elderly','family','coordinator','admin']},
         {id:'tasks',icon:'tasks',label:'Care Tasks',roles:['caregiver','coordinator','admin']},
         {id:'medications',icon:'pill',label:'Medications',roles:['elderly','family','coordinator','admin']},
-        {id:'appointments',icon:'calendar',label:'Appointments',roles:['elderly','family','coordinator','admin']},
+        {id:'appointments',icon:'calendar',label:'Appointments',roles:['elderly','family','caregiver','coordinator','admin']},
         {id:'transport',icon:'car',label:'Transport',roles:['elderly','family','coordinator','admin']},
         {id:'emergency',icon:'siren',label:'Emergency',roles:['elderly','family','caregiver','coordinator','admin']},
       ],
@@ -419,7 +468,7 @@ export default function App(){
     {
       label:'Administration',
       items:[
-        {id:'users',icon:'users',label:'Users & Roles',roles:['admin']},
+        {id:'users',icon:'users',label:user.role==='coordinator'?'Users & Approvals':'Users & Roles',roles:['admin','coordinator']},
         {id:'audit',icon:'fileText',label:'Audit Log',roles:['admin']},
         {id:'states',icon:'palette',label:'UI States',roles:['elderly','family','caregiver','coordinator','admin']},
       ],
@@ -497,7 +546,7 @@ export default function App(){
     :route==='requests'?<Requests user={user} profiles={profiles}/>
     :route==='tasks'?<Tasks user={user}/>
     :route==='medications'?<Medications profiles={profiles}/>
-    :route==='appointments'?<Appointments profiles={profiles}/>
+    :route==='appointments'?<Appointments user={user} profiles={profiles}/>
     :route==='emergency'?<EmergencyCenter user={user} profiles={profiles}/>
     :route==='transport'?<Transport user={user} profiles={profiles}/>
     :route==='notifications'?<NotificationsCenter user={user} onChanged={notif.reload}/>

@@ -3,6 +3,7 @@ import { post } from '../../api.js';
 import { Badge, ErrorState, Skeleton, timeAgo, useData, useToast } from '../../ui.jsx';
 import { Icon } from '../Icons.jsx';
 import { Avatar } from '../Avatar.jsx';
+import { AppointmentReminders } from '../AppointmentReminders.jsx';
 import {
   ActiveEmergencyBanner,
   DonutChart,
@@ -23,6 +24,7 @@ export function CoordinatorDashboard({ user, go }) {
   const reqs = useData('/api/requests');
   const tasks = useData('/api/tasks');
   const caregivers = useData('/api/caregivers');
+  const appts = useData('/api/appointments');
   const alerts = useData('/api/emergency');
   const trips = useData('/api/transport');
   const [toastNode, toast] = useToast();
@@ -407,6 +409,22 @@ export function CoordinatorDashboard({ user, go }) {
           )}
         </SectionCard>
       </div>
+
+      {/* Appointment reminders (read-only; management lives on the Appointments page) */}
+      <SectionCard
+        title="Upcoming Appointments"
+        subtitle="Operational reminder of the next doctor visits"
+        icon="calendar"
+        action={<TextActionLink onClick={() => go('appointments')}>All appointments</TextActionLink>}
+      >
+        {appts.error ? (
+          <ErrorState error={appts.error} onRetry={appts.reload} />
+        ) : !appts.data ? (
+          <Skeleton className="h-24" />
+        ) : (
+          <AppointmentReminders appointments={appts.data.appointments || []} showElderly limit={4} showHistory={false} />
+        )}
+      </SectionCard>
 
       {/* Operational Charts */}
       <div className="grid lg:grid-cols-3 gap-6">

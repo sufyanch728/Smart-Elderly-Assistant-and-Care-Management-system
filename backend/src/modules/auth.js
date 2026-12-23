@@ -4,8 +4,28 @@ import { SECRET,ALL_ROLES,activeAdmins,auth,publicUser,requireFields,roles,wrap,
 import { config } from '../config.js';
 import { isEmailConfigured, sendPasswordResetEmail } from '../email.js';
 import { getAuthProvider } from '../authProvider.js';
+import { dispatchNotification } from '../notificationService.js';
 const r=Router();
-const PUBLIC_ROLES=['elderly','family','caregiver'];
+const PUBLIC_ROLES=['elderly','family','caregiver','coordinator'];
+// Self-registered caregivers and coordinators start as pending_approval and cannot sign in until approved.
+// Caregivers: approved/rejected by a coordinator or admin. Coordinators: by an admin only.
+const APPROVAL_ROLES=['caregiver','coordinator'];
+const APPROVERS={ caregiver:['admin','coordinator'], coordinator:['admin'] };
+const ROLE_NAME={ caregiver:'Caregiver', coordinator:'Coordinator' };
+const canDecide=(actor,target)=>Boolean(APPROVERS[target?.role]?.includes(actor?.role));
+// Pending registrations a viewer may not decide on (coordinators: pending coordinators) stay hidden from them.
+const hiddenPending=(viewer,u)=>u?.status==='pending_approval'&&APPROVAL_ROLES.includes(u.role)&&!canDecide(viewer,u);
+const pendingLoginError=u=>u.role==='coordinator'?'Coordinator account is waiting for administrator approval':'Caregiver account is waiting for admin approval';
+function registeredMessage(u,needsEmailCode){
+  const verify=needsEmailCode?' First verify your email using the 6-digit code we sent.':'';
+  if(u.role==='coordinator') return 'Your coordinator registration has been submitted. Please wait for administrator approval.'+verify;
+  if(u.role==='caregiver') return needsEmailCode?'Registered. Verify your email using the 6-digit code we sent. Admin approval is also required before caregiver login.':'Registered. Admin approval is required before caregiver login.';
+  return needsEmailCode?'Registered successfully. Enter the 6-digit verification code sent to your email to activate sign-in.':'Registered successfully. Please log in.';
+}
+async function notifyApprovers(u){
+  if(u.role==='caregiver') await notifyRoles(APPROVERS.caregiver,'caregiver_approval','Caregiver approval needed',`${u.name} registered as caregiver and needs approval.`,'users',u.id);
+  if(u.role==='coordinator') await notifyRoles(APPROVERS.coordinator,'coordinator_approval','Coordinator approval needed',`${u.name} registered as coordinator and needs administrator approval.`,'users',u.id);
+}
 const USER_STATUSES=['active','inactive','pending_approval'];
 const norm=e=>String(e||'').trim().toLowerCase();
 const isProviderMode=()=>config.authMode==='supabase'||config.authMode==='local';
@@ -55,7 +75,7 @@ r.post('/register',rateLimit({ windowMs:60*60*1000, max:20 }),wrap(async(req,res
   const bootstrapAdmin=req.body.role==='admin'&&await needsAdmin();
   if(!PUBLIC_ROLES.includes(req.body.role)&&!bootstrapAdmin) return res.status(403).json({error:'This role cannot be self-registered. Ask an admin to assign it.'});
   if(await findUserByEmail(email)) return res.status(409).json({error:'Email already registered'});
-  const status=req.body.role==='caregiver'?'pending_approval':'active';
+  const status=APPROVAL_ROLES.includes(req.body.role)?'pending_approval':'active';
 
   // --- Supabase Auth / Local provider mode (email verification required) ---
   if(isProviderMode()){
@@ -86,24 +106,24 @@ r.post('/register',rateLimit({ windowMs:60*60*1000, max:20 }),wrap(async(req,res
       throw e;
     }
     if(user.role==='elderly') await insert('elderly_profiles',{user_id:user.id,address:req.body.address||'',date_of_birth:req.body.date_of_birth||'',assistance_requirements:req.body.assistance_requirements||'',emergency_notes:req.body.emergency_notes||'',blood_group:req.body.blood_group||''});
-    if(user.role==='caregiver'){ await insert('caregivers',{user_id:user.id,specialization:req.body.specialization||'General home care',availability:'available',status:'pending_approval'}); await notifyRoles(['admin'],'caregiver_approval','Caregiver approval needed',`${user.name} registered as caregiver and needs approval.`,'users',user.id); }
+    if(user.role==='caregiver') await insert('caregivers',{user_id:user.id,specialization:req.body.specialization||'General home care',availability:'available',status:'pending_approval'});
+    await notifyApprovers(user);
     await insert('notification_preferences',{user_id:user.id,request_updates:'true',medication_reminders:'true',appointment_reminders:'true',emergency_alerts:'true',transport_updates:'true'});
     if(bootstrapAdmin) await closeBootstrap();
     await audit(user.id,bootstrapAdmin?'admin_bootstrap':'register','users',user.id,{ role:user.role, status:user.status, email:user.email, auth_provider:provider.mode });
-    const message=status==='pending_approval'
-      ?'Registered. Verify your email using the 6-digit code we sent. Admin approval is also required before caregiver login.'
-      :'Registered successfully. Enter the 6-digit verification code sent to your email to activate sign-in.';
+    const message=registeredMessage(user,true);
     return res.status(201).json({user:publicUserSafe(user),requires_email_verification:true,email:user.email,message});
   }
 
   // --- Legacy rollback mode (AUTH_MODE=legacy) ---
   const user=await insert('users',{name,email,phone:String(req.body.phone||'').slice(0,30),role:req.body.role,status,token_version:'0',password_hash:bcrypt.hashSync(String(req.body.password),10)});  // auth_provider omitted: column exists only after Migration 003 (its default is 'legacy')
   if(user.role==='elderly') await insert('elderly_profiles',{user_id:user.id,address:req.body.address||'',date_of_birth:req.body.date_of_birth||'',assistance_requirements:req.body.assistance_requirements||'',emergency_notes:req.body.emergency_notes||'',blood_group:req.body.blood_group||''});
-  if(user.role==='caregiver'){ await insert('caregivers',{user_id:user.id,specialization:req.body.specialization||'General home care',availability:'available',status:'pending_approval'}); await notifyRoles(['admin'],'caregiver_approval','Caregiver approval needed',`${user.name} registered as caregiver and needs approval.`,'users',user.id); }
+  if(user.role==='caregiver') await insert('caregivers',{user_id:user.id,specialization:req.body.specialization||'General home care',availability:'available',status:'pending_approval'});
+  await notifyApprovers(user);
   await insert('notification_preferences',{user_id:user.id,request_updates:'true',medication_reminders:'true',appointment_reminders:'true',emergency_alerts:'true',transport_updates:'true'});
   if(bootstrapAdmin) await closeBootstrap();
   await audit(user.id,bootstrapAdmin?'admin_bootstrap':'register','users',user.id,{ role:user.role, status:user.status, email:user.email });
-  res.status(201).json({user:publicUser(user),message:status==='pending_approval'?'Registered. Admin approval is required before caregiver login.':'Registered successfully. Please log in.'});
+  res.status(201).json({user:publicUser(user),message:registeredMessage(user,false)});
 }));
 
 // Email verification (6-digit OTP) for new registrations in supabase/local mode.
@@ -132,7 +152,7 @@ r.post('/verify-email',rateLimit({ windowMs:15*60*1000, max:20 }),wrap(async(req
     await audit(user.id,'email_verified','users',user.id,{ auth_provider:provider.mode });
   }
   const message=user?.status==='pending_approval'
-    ?'Email verified. Your caregiver account is still waiting for admin approval.'
+    ?`Email verified. Your ${user.role==='coordinator'?'coordinator account is still waiting for administrator':'caregiver account is still waiting for admin'} approval.`
     :'Email verified successfully. You can now sign in.';
   res.json({verified:true,message});
 }));
@@ -179,7 +199,7 @@ r.post('/login',wrap(async(req,res)=>{
       // Never auto-provision a ghost app user or silently trust unlinked accounts.
       return res.status(403).json({error:'This account is not linked to an application profile. Contact an administrator.'});
     }
-    if(user.status==='pending_approval') return res.status(403).json({error:'Caregiver account is waiting for admin approval'});
+    if(user.status==='pending_approval') return res.status(403).json({error:pendingLoginError(user),code:'pending_approval'});
     if(user.status!=='active') return res.status(403).json({error:'Account is inactive. Contact admin.'});
     if(authRes.emailConfirmedAt&&!user.email_verified_at){
       await update('users',user.id,{email_verified_at:authRes.emailConfirmedAt});
@@ -194,7 +214,7 @@ r.post('/login',wrap(async(req,res)=>{
   const user=await findUserByEmail(email);
   const ok=bcrypt.compareSync(String(req.body.password),user?.password_hash||DUMMY_HASH);
   if(!user||!ok){ loginByAccount.hit(key); loginByIp.hit(req.ip); return res.status(401).json({error:'Invalid email or password'}); }
-  if(user.status==='pending_approval') return res.status(403).json({error:'Caregiver account is waiting for admin approval'});
+  if(user.status==='pending_approval') return res.status(403).json({error:pendingLoginError(user),code:'pending_approval'});
   if(user.status!=='active') return res.status(403).json({error:'Account is inactive. Contact admin.'});
   loginByAccount.reset(key);
   startSession(res,user);
@@ -388,7 +408,7 @@ r.get('/users',auth,roles('admin','coordinator'),wrap(async(req,res)=>{
   if(role&&!ALL_ROLES.includes(role)) return res.status(400).json({error:'Invalid role filter'});
   if(status&&!USER_STATUSES.includes(status)) return res.status(400).json({error:'Invalid status filter'});
   const pageSize=Math.min(Math.max(parseInt(req.query.page_size)||20,1),100);
-  let rows=await all('users');
+  let rows=(await all('users')).filter(u=>!hiddenPending(req.user,u));
   if(q) rows=rows.filter(u=>String(u.name||'').toLowerCase().includes(q)||String(u.email||'').toLowerCase().includes(q));
   if(role) rows=rows.filter(u=>u.role===role);
   if(status) rows=rows.filter(u=>u.status===status);
@@ -399,7 +419,7 @@ r.get('/users',auth,roles('admin','coordinator'),wrap(async(req,res)=>{
 }));
 
 r.get('/users/:id',auth,roles('admin','coordinator'),wrap(async(req,res)=>{
-  const u=await get('users',req.params.id); if(!u) return res.status(404).json({error:'User not found'});
+  const u=await get('users',req.params.id); if(!u||hiddenPending(req.user,u)) return res.status(404).json({error:'User not found'});
   const idx=await activityIndex();
   const profile=await one('elderly_profiles',{user_id:u.id});
   const caregiver=await one('caregivers',{user_id:u.id});
@@ -407,6 +427,55 @@ r.get('/users/:id',auth,roles('admin','coordinator'),wrap(async(req,res)=>{
   const activity=(await all('audit_logs')).filter(a=>a.user_id===u.id||(a.entity_type==='users'&&a.entity_id===u.id)).slice(0,15);
   res.json({user:withActivity(u,idx),elderly_profile:profile||null,caregiver:caregiver||null,family_links:links,recent_activity:activity,auth_mode:config.authMode});
 }));
+
+// ---------- Registration approvals ----------
+// Pending caregiver registrations: coordinators and admins. Pending coordinator registrations:
+// admins only. Admin accounts are never approved here. Every decision is audited and the
+// applicant is notified (in-app + email when configured). Rejected accounts become 'inactive'
+// (allowed by the existing users_status_check), so no schema change is needed.
+r.get('/approvals',auth,roles('admin','coordinator'),wrap(async(req,res)=>{
+  const pending=(await all('users',{status:'pending_approval'})).filter(u=>canDecide(req.user,u))
+    .sort((a,b)=>String(a.created_at||'').localeCompare(String(b.created_at||'')));
+  const cgs=new Map((await all('caregivers')).map(c=>[c.user_id,c]));
+  const rows=pending.map(u=>({...publicUserSafe(u),requested_role:u.role,specialization:u.role==='caregiver'?(cgs.get(u.id)?.specialization||''):undefined}));
+  res.json({pending:rows,counts:{total:rows.length,caregiver:rows.filter(u=>u.role==='caregiver').length,coordinator:rows.filter(u=>u.role==='coordinator').length},can_approve_roles:Object.keys(APPROVERS).filter(role=>APPROVERS[role].includes(req.user.role))});
+}));
+async function notifyDecision(u,approved,reason=''){
+  const roleName=ROLE_NAME[u.role]||'Account';
+  const title=approved?`${roleName} account approved`:`${roleName} registration not approved`;
+  const message=approved
+    ?`Your ${roleName.toLowerCase()} account has been approved. You can now sign in to Smart Elderly Care.`
+    :`Your ${roleName.toLowerCase()} registration was not approved.${reason?` Reason: ${reason}`:''} Please contact the care team if you think this is a mistake.`;
+  try{ await dispatchNotification({ userIds:[u.id], type:'account_approval', title, message, refType:'users', refId:u.id, dedupeKey:`registration:${u.id}:${approved?'approved':'rejected'}`, attemptEmail:true, forceEmail:true }); }
+  catch(e){ console.error('approval notification failed:',e.message); }
+}
+async function decideRegistration(req,res,approve){
+  const action=approve?'approve':'reject';
+  const t=await get('users',String(req.params.id)); if(!t) return res.status(404).json({error:'User not found'});
+  const denied=async(status,error,reason)=>{ await audit(req.user.id,'authorization_denied','users',t.id,{ action:`registration_${action}`, reason, role:req.user.role, target_role:t.role }); return res.status(status).json({error,code:'forbidden'}); };
+  if(t.id===req.user.id) return denied(403,'You cannot approve or reject your own registration.','self');
+  if(!APPROVAL_ROLES.includes(t.role)) return denied(403,'Only caregiver and coordinator registrations can be approved here.','role_not_approvable');
+  if(!canDecide(req.user,t)) return denied(403,t.role==='coordinator'?'Only an administrator can approve or reject coordinator registrations.':'You do not have permission to do this.','not_permitted');
+  if(t.status!=='pending_approval') return res.status(409).json({error:'This registration has already been processed.',code:'not_pending'});
+  const reason=String(req.body?.reason||'').trim().slice(0,500);
+  if(isProviderMode()&&t.auth_user_id&&!approve){
+    try{ await getAuthProvider().adminUpdateUser(t.auth_user_id,{ banDuration:'876000h' }); }
+    catch(e){ return res.status(e.status||400).json({error:e.message}); }
+  }
+  // A rejected applicant is told before the account becomes inactive (inactive users get no notifications).
+  if(!approve) await notifyDecision(t,false,reason);
+  const u=await update('users',t.id,{ status:approve?'active':'inactive' });
+  if(u.role==='caregiver'){ const cg=await one('caregivers',{user_id:u.id}); if(cg) await update('caregivers',cg.id,{ status:approve?'approved':'suspended' }); }
+  if(approve) await ensureRoleRecords(u);
+  // Same rule as other status changes: any existing session of this account ends.
+  await revokeSessions(u.id);
+  if(isProviderMode()&&u.auth_user_id) await getAuthProvider().adminRevokeSessions(u.auth_user_id);
+  await audit(req.user.id,approve?'registration_approve':'registration_reject','users',u.id,{ role:u.role, by:req.user.email, by_role:req.user.role, ...(reason?{reason}:{}) });
+  if(approve) await notifyDecision(u,true);
+  res.json({user:publicUserSafe(u),message:approve?`${u.name} has been approved and can now sign in.`:`${u.name}'s registration has been rejected.`});
+}
+r.post('/users/:id/approve',auth,roles('admin','coordinator'),wrap((req,res)=>decideRegistration(req,res,true)));
+r.post('/users/:id/reject',auth,roles('admin','coordinator'),wrap((req,res)=>decideRegistration(req,res,false)));
 
 // Create any user, including admin/coordinator (admin only). No password is chosen by the admin.
 r.post('/users',auth,roles('admin'),wrap(async(req,res)=>{

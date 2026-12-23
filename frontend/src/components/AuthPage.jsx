@@ -535,6 +535,7 @@ export function AuthPage({ onLogin, notice = '' }) {
     { value: 'elderly', label: 'Elderly person' },
     { value: 'family', label: 'Family member' },
     { value: 'caregiver', label: 'Caregiver' },
+    { value: 'coordinator', label: 'Care coordinator' },
     ...(needsAdmin ? [{ value: 'admin', label: 'Admin (first account setup)' }] : []),
   ];
 
@@ -747,7 +748,7 @@ export function AuthPage({ onLogin, notice = '' }) {
 
                 {needsAdmin && form.role === 'admin' && (
                   <p className="rounded-xl bg-brand-canvas border border-brand-border px-3.5 py-2.5 text-sm text-brand-muted">
-                    No admin exists yet, so this first admin account can be created here. After that, new admins and coordinators are assigned from User management.
+                    No admin exists yet, so this first admin account can be created here. After that, new admins are assigned from User management.
                   </p>
                 )}
 
@@ -763,6 +764,12 @@ export function AuthPage({ onLogin, notice = '' }) {
                   />
                 )}
 
+                {form.role === 'coordinator' && (
+                  <p className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-sm text-amber-950">
+                    Coordinator accounts must be approved by an administrator before you can sign in and open the Coordinator Dashboard.
+                  </p>
+                )}
+
                 {form.role === 'caregiver' && (
                   <div className="space-y-3">
                     <TextField
@@ -774,7 +781,7 @@ export function AuthPage({ onLogin, notice = '' }) {
                       disabled={busy}
                     />
                     <p className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-sm text-amber-950">
-                      Caregiver accounts require administrator approval before signing in.
+                      Caregiver accounts must be approved by a coordinator or administrator before signing in.
                     </p>
                   </div>
                 )}

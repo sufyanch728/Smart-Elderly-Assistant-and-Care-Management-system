@@ -671,7 +671,7 @@ r.get('/reports/admin-dashboard', roles('admin', 'coordinator'), wrap(async (req
         })),
       },
       registrations_by_day: days.map((d) => ({ date: d, count: regs[d] })),
-      recent_registrations: recent(users, 6).map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, status: u.status, created_at: u.created_at })),
+      recent_registrations: recent(users.filter((u) => !(req.user.role === 'coordinator' && u.role === 'coordinator' && u.status === 'pending_approval')), 6).map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, status: u.status, created_at: u.created_at })),
       recent_activity: recent(logs, 10).map((a) => ({
         id: a.id,
         action: a.action,

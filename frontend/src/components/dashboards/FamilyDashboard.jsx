@@ -12,6 +12,7 @@ import {
   useToast,
 } from '../../ui.jsx';
 import { Icon } from '../Icons.jsx';
+import { countdownLabel } from '../../time.js';
 import { Avatar } from '../Avatar.jsx';
 import {
   ActiveEmergencyBanner,
@@ -507,7 +508,7 @@ export function FamilyDashboard({ user, go, profiles = [], onNotificationsChange
               title="Upcoming Appointments"
               subtitle={`Scheduled visits for ${activeProfile.name}`}
               icon="calendar"
-              action={<TextActionLink onClick={() => go('appointments')}>Manage</TextActionLink>}
+              action={<TextActionLink onClick={() => go('appointments')}>All reminders</TextActionLink>}
             >
               {pAppts.length ? (
                 <ul className="divide-y divide-brand-border/70">
@@ -520,7 +521,10 @@ export function FamilyDashboard({ user, go, profiles = [], onNotificationsChange
                         </div>
                         <div className="min-w-0">
                           <p className="font-bold text-sm text-brand-forest truncate">{a.provider}</p>
-                          <p className="text-xs text-brand-muted truncate">{a.location || a.reason || 'Scheduled visit'}</p>
+                          <p className="text-xs text-brand-muted truncate">{a.reason || 'Scheduled visit'}{a.location ? ` · ${a.location}` : ''}</p>
+                          {countdownLabel(a.appointment_date, a.appointment_time) && (
+                          <span className="inline-block mt-0.5 rounded-full bg-brand-mint/70 px-2 py-0.5 text-[11px] font-bold text-brand-forest">{countdownLabel(a.appointment_date, a.appointment_time)}</span>
+                        )}
                         </div>
                       </div>
                       <Badge>{a.status}</Badge>

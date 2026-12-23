@@ -128,6 +128,8 @@ try {
     TEST_SQLITE_PATH: resetDbFile,
     TEST_SERVER_LOG: resetServerLogFile,
   });
+  console.log('\n=== Stage H: registration approvals, transport scheduling, appointment reminders ===');
+  const sh = await run('stage-h-test.mjs', { API_BASE: resetBase, TEST_EMAIL_LOG: emailLogFile });
   console.log('\n=== Supabase Auth adapter & config matrix tests ===');
   const sa = await run('supabase-auth-adapter-test.mjs');
   console.log('\n=== Auth migration (AUTH_MODE=local provider) tests ===');
@@ -137,7 +139,7 @@ try {
     TEST_SQLITE_PATH: localAuthDbFile,
     TEST_SERVER_LOG: localAuthLogFile,
   });
-  code = a || s || m || cmp || emg || rep || crd || av || pr || sa || am;
+  code = a || s || m || cmp || emg || rep || crd || av || pr || sh || sa || am;
   console.log(`\nOverall: ${code ? 'FAILED' : 'ALL PASSED'}`);
 } catch (e) { console.error(e.message); }
 finally {

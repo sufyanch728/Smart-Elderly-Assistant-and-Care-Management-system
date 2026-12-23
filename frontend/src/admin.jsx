@@ -5,6 +5,8 @@ import { api, post, patch } from './api.js';
 import { Badge, Field, useData, Skeleton, SkeletonRows, ErrorState, Modal, ConfirmDialog, useToast, Pagination, fmtDate, fmtDateTime, timeAgo } from './ui.jsx';
 import { Icon } from './components/Icons.jsx';
 import { Avatar, AvatarEditor } from './components/Avatar.jsx';
+import { AppointmentReminders } from './components/AppointmentReminders.jsx';
+import { addDays, nowInAppZone, splitAppointments } from './time.js';
 import {
   ActiveEmergencyBanner,
   ColumnChart,
@@ -28,6 +30,15 @@ function detailsText(d){ try{ const o=JSON.parse(d); if(o&&typeof o==='object') 
 const RoleBadge=({role})=><span className="badge bg-primarylight text-primarydark">{ROLE_LABEL[role]||role}</span>;
 const StatusBadge=({status})=><span className={`badge ${status==='active'?'bg-green-100 text-green-800':status==='inactive'?'bg-slate-200 text-slate-800':'bg-amber-100 text-amber-900'}`}>{status==='active'?'● ':status==='inactive'?'■ ':'◆ '}{STATUS_LABEL[status]||status}</span>;
 
+function AppointmentOverview({list}){
+  const now=nowInAppZone(); const {upcoming}=splitAppointments(list,now); const weekEnd=addDays(now.date,7);
+  const stats=[['Upcoming',upcoming.length],['Today',upcoming.filter(a=>a.appointment_date===now.date).length],['Next 7 days',upcoming.filter(a=>a.appointment_date<=weekEnd).length],['Completed',list.filter(a=>a.status==='Completed').length],['Cancelled',list.filter(a=>a.status==='Cancelled').length]];
+  return <div className="space-y-4">
+    <dl className="grid grid-cols-2 sm:grid-cols-5 gap-3">{stats.map(([k,v])=><div key={k} className="rounded-xl border border-brand-border bg-brand-canvas/40 p-3"><dt className="text-xs font-bold uppercase text-brand-muted">{k}</dt><dd className="text-2xl font-extrabold tabular-nums text-brand-forest">{v}</dd></div>)}</dl>
+    <AppointmentReminders appointments={list} showElderly limit={3} showHistory={false}/>
+  </div>;
+}
+
 // ---------- Admin dashboard ----------
 export function AdminDashboard({user,go}){
   const {data,error,reload}=useData('/api/reports/admin-dashboard');
@@ -35,6 +46,7 @@ export function AdminDashboard({user,go}){
   const health=useData('/api/health');
   const setup=useData('/api/auth/setup-status');
   const complaints=useData('/api/complaints/analytics');
+  const appts=useData('/api/appointments');
   const d=data?.dashboard;
   const ca=complaints.data?.analytics;
 
@@ -219,6 +231,11 @@ export function AdminDashboard({user,go}){
       </SectionCard>
     </div>
 
+    {/* Appointment statistics + upcoming reminders (real /api/appointments records) */}
+    <SectionCard title="Appointments" subtitle="Statistics and the next upcoming visits" icon="calendar" action={<TextActionLink onClick={()=>go('appointments')}>All appointments</TextActionLink>}>
+      {appts.error?<ErrorState error={appts.error} onRetry={appts.reload}/>:!appts.data?<Skeleton className="h-24"/>:<AppointmentOverview list={appts.data.appointments||[]}/>}
+    </SectionCard>
+
     {/* Recent Registrations & Audit Log Overview */}
     <div className="grid lg:grid-cols-2 gap-6">
       <SectionCard title="Recent Registrations" subtitle="Latest users added to the platform" icon="users" action={<TextActionLink onClick={()=>go('users')}>All users</TextActionLink>}>
@@ -276,6 +293,45 @@ export function AdminDashboard({user,go}){
 }
 
 // ---------- User management ----------
+// ---------- Registration approvals ----------
+// Caregiver registrations: coordinators and admins. Coordinator registrations: admins only.
+// The API enforces the same rules; this panel only shows what the signed-in role may decide.
+function ApprovalQueue({user,onChanged,toast}){
+  const {data,error,reload}=useData('/api/auth/approvals');
+  const [confirm,setConfirm]=useState(null); const [busy,setBusy]=useState(false); const [reason,setReason]=useState('');
+  const isAdmin=user.role==='admin';
+  async function decide(){
+    const {u,approve}=confirm; setBusy(true);
+    try{ const r=await post(`/api/auth/users/${u.id}/${approve?'approve':'reject'}`,approve?{}:{reason}); toast(r.message); setConfirm(null); setReason(''); reload(); onChanged?.(); }
+    catch(e){ toast(e.message,'error'); setConfirm(null); }
+    finally{ setBusy(false); }
+  }
+  const pending=data?.pending||[];
+  const groups=[['caregiver','Pending caregiver registrations'],...(isAdmin?[['coordinator','Pending coordinator registrations']]:[])];
+  return <section className="card space-y-4" aria-labelledby="approvals-title">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div><h3 id="approvals-title" className="text-xl font-black">Registration approvals</h3>
+        <p className="text-sm text-slate-500">{isAdmin?'Approve or reject caregiver and coordinator registrations.':'Approve or reject caregiver registrations. Coordinator registrations are decided by an administrator.'}</p></div>
+      {data&&<span className={`badge text-base ${pending.length?'bg-amber-100 text-amber-900':'bg-green-100 text-green-800'}`} aria-label={`${pending.length} registrations waiting for approval`}>{pending.length} pending</span>}
+    </div>
+    {error?<ErrorState error={error} onRetry={reload}/>:!data?<SkeletonRows rows={2}/>:groups.map(([role,title])=>{ const rows=pending.filter(u=>u.role===role);
+      return <div key={role} className="space-y-2"><h4 className="font-black text-brand-forest">{title} <span className="text-slate-500 font-semibold">({rows.length})</span></h4>
+        {!rows.length?<p className="text-slate-500 rounded-xl bg-slate-50 p-3">No {ROLE_LABEL[role].toLowerCase()} registrations are waiting.</p>:
+        <ul className="divide-y rounded-xl border border-brand-border">{rows.map(u=><li key={u.id} className="p-3 flex flex-col md:flex-row md:items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0 flex-1"><Avatar name={u.name} src={u.avatar_url} alt="" className="h-11 w-11 rounded-full bg-brand-mint text-brand-forest text-sm"/>
+            <div className="min-w-0"><b className="block truncate">{u.name}</b><span className="text-sm text-slate-500 block truncate">{u.email}</span>
+              <span className="text-sm text-slate-500">Requested role: <b>{ROLE_LABEL[u.requested_role]||u.requested_role}</b>{u.specialization?<> · {u.specialization}</>:null} · Registered {fmtDateTime(u.created_at)}</span></div></div>
+          <div className="flex flex-wrap items-center gap-2"><StatusBadge status={u.status}/>
+            <button className="btn-primary btn-small min-h-[44px]" onClick={()=>setConfirm({u,approve:true})} aria-label={`Approve ${u.name}`}>Approve</button>
+            <button className="btn-danger btn-small min-h-[44px]" onClick={()=>{setReason('');setConfirm({u,approve:false});}} aria-label={`Reject ${u.name}`}>Reject</button></div>
+        </li>)}</ul>}</div>; })}
+    {confirm&&<ConfirmDialog title={confirm.approve?`Approve ${ROLE_LABEL[confirm.u.role].toLowerCase()} registration?`:`Reject ${ROLE_LABEL[confirm.u.role].toLowerCase()} registration?`}
+      message={confirm.approve?<><b>{confirm.u.name}</b> ({confirm.u.email}) will be able to sign in as a <b>{ROLE_LABEL[confirm.u.role]}</b>{confirm.u.role==='coordinator'?<span className="block mt-2 text-amber-900">Coordinators can see the care records of every elderly person.</span>:null}<span className="block mt-2 text-slate-600">They will be notified.</span></>
+        :<><b>{confirm.u.name}</b> will not be able to sign in. Their account is kept as inactive and the decision is recorded in the audit log.<label className="block mt-3"><span className="label">Reason (optional, sent to the applicant)</span><textarea className="input" rows="2" maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label></>}
+      confirmLabel={confirm.approve?'Approve':'Reject'} danger={!confirm.approve} busy={busy} onCancel={()=>setConfirm(null)} onConfirm={decide}/>}
+  </section>;
+}
+
 function useDebounced(v,ms=300){ const [d,setD]=useState(v); useEffect(()=>{ const t=setTimeout(()=>setD(v),ms); return()=>clearTimeout(t); },[v,ms]); return d; }
 export function UserManagement({user}){
   const isAdmin=user.role==='admin';
@@ -289,8 +345,9 @@ export function UserManagement({user}){
   const filtered=q||role||status;
   return <div className="space-y-5">{toastNode}
     <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3"><div><h2 className="text-3xl font-black">Users</h2>
-      <p className="text-slate-500">{isAdmin?'Manage accounts, roles and access.':'Read-only view. Only administrators can change accounts.'}</p></div>
+      <p className="text-slate-500">{isAdmin?'Manage accounts, roles and access.':'You can approve or reject caregiver registrations. Other account changes are made by an administrator.'}</p></div>
       {isAdmin&&<button className="btn-primary" onClick={()=>setCreating(true)}>+ Add user</button>}</div>
+    <ApprovalQueue user={user} toast={toast} onChanged={reload}/>
     <section className="card grid gap-3 md:grid-cols-[2fr_1fr_1fr_auto] md:items-end" aria-label="Search and filters">
       <label className="block"><span className="label">Search</span><input className="input" type="search" placeholder="Name or email" value={q} onChange={e=>setQ(e.target.value)}/></label>
       <Field label="Role" options={[{value:'',label:'All roles'},...ROLES.map(r=>({value:r,label:ROLE_LABEL[r]}))]} value={role} onChange={e=>setRole(e.target.value)}/>

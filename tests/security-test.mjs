@@ -68,7 +68,8 @@ check('state change without CSRF header -> 403',noCsrf.status===403&&noCsrf.data
 
 check('register: short password rejected',(await anon.call('/api/auth/register','POST',{name:'X',email:`s-${uniq}@test.local`,password:'short',role:'family'})).status===400);
 check('register: invalid email rejected',(await anon.call('/api/auth/register','POST',{name:'X',email:'not-an-email',password:'longenough1',role:'family'})).status===400);
-check('register: coordinator role refused',(await anon.call('/api/auth/register','POST',{name:'X',email:`c-${uniq}@test.local`,password:'longenough1',role:'coordinator'})).status===403);
+const coordReg=await anon.call('/api/auth/register','POST',{name:'X',email:`c-${uniq}@test.local`,password:'longenough1',role:'coordinator',status:'active'});
+check('register: coordinator accepted but pending approval (no access)',coordReg.status===201&&coordReg.data.user?.status==='pending_approval'&&(await anon.call('/api/auth/login','POST',{email:`c-${uniq}@test.local`,password:'longenough1'})).status===403);
 check('register: admin refused once an admin exists',(await anon.call('/api/auth/register','POST',{name:'X',email:`a-${uniq}@test.local`,password:'longenough1',role:'admin'})).status===403);
 const cgEmail=`cg-${uniq}@test.local`;
 await anon.call('/api/auth/register','POST',{name:'New CG',email:cgEmail,password:'longenough1',role:'caregiver',status:'active'});
@@ -151,7 +152,7 @@ check('assigned caregiver can record medication taken',(await ali.call(`/api/med
 check('unassigned caregiver cannot record medication',(await sara.call(`/api/medications/${medA.id}/record`,'POST',{status:'taken'})).status===403);
 check('caregiver cannot add/delete medications',(await ali.call('/api/medications','POST',{elderly_id:pidA,name:'X',dosage:'1',schedule_time:'08:00'})).status===403&&(await ali.call(`/api/medications/${medA.id}`,'DELETE')).status===403);
 check('caregiver cannot edit elderly profile',(await ali.call(`/api/profiles/${pidA}`,'PUT',{address:'x'})).status===403);
-const trip=(await victim.call('/api/transport','POST',{elderly_id:pidB,destination:'Clinic',travel_date:'2027-02-01',travel_time:'10:00'})).data.trip;
+const trip=(await victim.call('/api/transport','POST',{elderly_id:pidB,destination:'Clinic',travel_date:new Date(Date.now()+30*86400000).toISOString().slice(0,10),travel_time:'10:00'})).data.trip;
 check('unassigned caregiver cannot update trip',(await sara.call(`/api/transport/${trip.id}`,'PATCH',{status:'Completed'})).status===403);
 const aliCg=(await coord.call('/api/caregivers')).data.caregivers.find(c=>c.email==='caregiver@demo.local'), saraCg=(await coord.call('/api/caregivers')).data.caregivers.find(c=>c.email==='caregiver2@demo.local');
 await coord.call(`/api/transport/${trip.id}`,'PATCH',{assigned_caregiver_id:aliCg.id});
