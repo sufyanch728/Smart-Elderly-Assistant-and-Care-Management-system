@@ -159,6 +159,27 @@ function createSupabaseAuthProvider({ adminClientFactory = createSupabaseAdminCl
       return { sent: true };
     },
 
+    // Step 2 of the 3-step reset: prove the OTP is valid (this consumes it in Supabase Auth) and end
+    // the recovery session at once; the app then issues its own short-lived reset ticket.
+    async verifyRecoveryOtp({ email, token }) {
+      const client = scopedClientFactory();
+      const { data: verified, error } = await client.auth.verifyOtp({
+        email: normEmail(email),
+        token: String(token || '').trim(),
+        type: 'recovery',
+      });
+      if (error || !verified?.user) {
+        const mapped = mapSupabaseAuthError(error, 'Invalid or expired reset code.');
+        throw makeAuthError(mapped.code, mapped.message, mapped.status);
+      }
+      try { await client.auth.signOut({ scope: 'global' }); } catch {}
+      return {
+        authUserId: verified.user.id,
+        email: normEmail(verified.user.email),
+        emailConfirmedAt: verified.user.email_confirmed_at || new Date().toISOString(),
+      };
+    },
+
     async verifyRecoveryOtpAndSetPassword({ email, token, newPassword }) {
       // Request-scoped client: verifyOtp binds the recovery session ONLY to this ephemeral instance.
       const client = scopedClientFactory();
@@ -353,6 +374,17 @@ function createLocalMockAuthProvider() {
       const acc = accounts.get(byEmail.get(normalized));
       if (acc) await issueOtp('recovery', normalized);
       return { sent: true };
+    },
+
+    async verifyRecoveryOtp({ email, token }) {
+      const normalized = normEmail(email);
+      if (!consumeOtp('recovery', normalized, token)) {
+        throw makeAuthError('invalid_otp', 'Invalid or expired reset code.', 400);
+      }
+      const acc = accounts.get(byEmail.get(normalized));
+      if (!acc) throw makeAuthError('invalid_otp', 'Invalid or expired reset code.', 400);
+      if (!acc.emailConfirmedAt) acc.emailConfirmedAt = new Date().toISOString();
+      return { authUserId: acc.authUserId, email: acc.email, emailConfirmedAt: acc.emailConfirmedAt };
     },
 
     async verifyRecoveryOtpAndSetPassword({ email, token, newPassword }) {

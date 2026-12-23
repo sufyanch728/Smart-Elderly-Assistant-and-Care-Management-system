@@ -5,7 +5,7 @@ import { BrandLogo } from './components/BrandLogo.jsx';
 import { DashboardShell } from './components/DashboardShell.jsx';
 import { Avatar, AvatarEditor } from './components/Avatar.jsx';
 import { AppointmentReminders } from './components/AppointmentReminders.jsx';
-import { addDays, nowInAppZone, scheduleError, transportSlots } from './time.js';
+import { addDays, nowInAppZone, scheduleError, splitAppointments, transportSlots } from './time.js';
 
 // ---------- Route-level code splitting ----------
 // Large pages are separate JS chunks so the first screen downloads and parses only what it needs.
@@ -152,45 +152,89 @@ function Medications({profiles}){
       <button className="btn-light btn-small" onClick={async()=>{if(confirm('Delete this medication?')){await del(`/api/medications/${m.id}`);reload();}}}>Delete</button></div></article>)}</div>
     {!data?<LoadState error={error}/>:!data.medications?.length&&<Empty text="No medications yet."/>}</div>;
 }
-// Appointment reminders (read-only) for everyone who can see the elderly person's appointments.
-// Coordinators/admins also get the separate staff-only management tools below the reminders.
+// Appointments: read-only reminders for everyone who can see them, plus a clearly separate
+// "Manage Appointments" section for people who may change them (elderly: own profile; family:
+// linked profiles; coordinator/admin: everyone). Caregivers only see reminders. The API enforces
+// the same rules on every change.
+const MANAGE_APPOINTMENT_ROLES=['elderly','family','coordinator','admin'];
 function Appointments({user,profiles}){
   const {data,error,reload}=useData('/api/appointments');
-  const staff=user.role==='coordinator'||user.role==='admin';
+  const canManage=MANAGE_APPOINTMENT_ROLES.includes(user.role)&&profiles.length>0;
   const [pid,setPid]=useState('');
   const list=(data?.appointments||[]).filter(a=>!pid||a.elderly_id===pid);
   const subtitle={elderly:'Your upcoming doctor visits and check-ups.',family:'Doctor visits for the people linked to your account.',caregiver:'Appointments of the elderly people assigned to you.',coordinator:'Upcoming appointments across all elderly people.',admin:'Upcoming appointments across all elderly people.'}[user.role];
   return <div className="space-y-5"><div><h2 className="text-3xl font-black">📅 Appointment Reminders</h2><p className="text-brand-muted mt-1">{subtitle}</p></div>
     {profiles.length>1&&<div className="card max-w-md"><Field label="Show reminders for" options={[{value:'',label:'Everyone'},...profiles.map(p=>({value:p.id,label:p.name||'Elderly profile'}))]} value={pid} onChange={e=>setPid(e.target.value)}/></div>}
     {!data?<LoadState error={error}/>:<AppointmentReminders appointments={list} showElderly={user.role!=='elderly'} emptyText={user.role==='elderly'?'You have no upcoming appointments.':'No upcoming appointments.'}/>}
-    {staff&&<AppointmentManagement profiles={profiles} appointments={data?.appointments||[]} reload={reload}/>}
+    {canManage&&<AppointmentManagement user={user} profiles={profiles} appointments={data?.appointments||[]} reload={reload}/>}
+    {MANAGE_APPOINTMENT_ROLES.includes(user.role)&&!profiles.length&&<p className="card text-brand-muted">No elderly profile is linked to this account yet, so there are no appointments to manage.</p>}
   </div>;
 }
-// Staff-only appointment management (existing booking/reschedule/status tools), kept apart from the reminders.
-function AppointmentManagement({profiles,appointments,reload}){
-  const [open,setOpen]=useState(false);
-  const [form,setForm]=useState({elderly_id:'',provider:'',location:'',appointment_date:'',appointment_time:'10:00',reason:''}); const pid=form.elderly_id||profiles[0]?.id||'';
-  async function create(){ if(!pid){alert('No elderly profile is linked to this account yet.');return;} try{await post('/api/appointments',{...form,elderly_id:pid});reload();}catch(e){alert(e.message);} }
-  return <section className="card space-y-4 border-brand-border" aria-label="Manage appointments">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-xl font-black">Manage appointments</h3><p className="text-sm text-brand-muted">Coordinator and administrator tools. Changes appear in everyone's reminders.</p></div>
-      <button type="button" className="btn-light" aria-expanded={open} onClick={()=>setOpen(o=>!o)}>{open?'Hide tools':'Show tools'}</button></div>
-    {open&&<>
-    <div className="rounded-xl border border-brand-border p-4 space-y-4"><h4 className="text-lg font-black">Add an appointment</h4><div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-      <Field label="Elderly person" options={profiles.map(p=>({value:p.id,label:p.name||p.id}))} value={pid} onChange={e=>setForm({...form,elderly_id:e.target.value})}/>
-      <Field label="Doctor / provider" value={form.provider} onChange={e=>setForm({...form,provider:e.target.value})}/>
-      <Field label="Hospital / clinic" value={form.location} onChange={e=>setForm({...form,location:e.target.value})}/>
-      <Field label="Date" type="date" value={form.appointment_date} onChange={e=>setForm({...form,appointment_date:e.target.value})}/>
-      <Field label="Time" type="time" value={form.appointment_time} onChange={e=>setForm({...form,appointment_time:e.target.value})}/>
-      <Field label="Reason" value={form.reason} onChange={e=>setForm({...form,reason:e.target.value})}/></div>
-      <button className="btn-primary" onClick={create}>Add appointment</button></div>
-    <div className="grid lg:grid-cols-2 gap-4">{appointments.map(a=><article key={a.id} className="rounded-xl border border-brand-border p-4 space-y-2">
-      <div className="flex justify-between gap-2"><h4 className="text-lg font-black">{a.provider}{a.elderly_name&&<span className="font-semibold text-brand-muted"> · {a.elderly_name}</span>}</h4><Badge>{a.status}</Badge></div>
-      <p>📅 {a.appointment_date} at {a.appointment_time}</p><p className="text-slate-500">{a.location} · {a.reason}</p>
-      <div className="flex flex-wrap gap-2">
-        <button className="btn-light btn-small" onClick={async()=>{const d=prompt('New date YYYY-MM-DD',a.appointment_date);const t=prompt('New time HH:MM',a.appointment_time);if(d&&t){await patch(`/api/appointments/${a.id}/status`,{status:'Rescheduled',appointment_date:d,appointment_time:t});reload();}}}>Reschedule</button>
-        {a.status!=='Cancelled'&&<button className="btn-light btn-small" onClick={async()=>{await patch(`/api/appointments/${a.id}/status`,{status:'Cancelled'});reload();}}>Cancel</button>}
-        {a.status!=='Completed'&&a.status!=='Cancelled'&&<button className="btn-primary btn-small" onClick={async()=>{await patch(`/api/appointments/${a.id}/status`,{status:'Completed'});reload();}}>Mark completed</button>}
-      </div></article>)}</div></>}
+const EMPTY_APPT={elderly_id:'',provider:'',location:'',appointment_date:'',appointment_time:'10:00',reason:''};
+function apptFormError(f,now){
+  if(!f.provider.trim()) return 'Please enter the doctor\'s name.';
+  if(!f.appointment_date) return 'Please choose the appointment date.';
+  if(!f.appointment_time) return 'Please choose the appointment time.';
+  if(f.appointment_date<now.date||(f.appointment_date===now.date&&f.appointment_time<=now.time)) return `This date and time has already passed (it is now ${now.time} in Pakistan). Please choose a later time.`;
+  return null;
+}
+function AppointmentForm({profiles,value,onChange,showPerson}){
+  const now=nowInAppZone(); const set=(k,v)=>onChange({...value,[k]:v});
+  return <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    {showPerson&&<Field label="Elderly person" options={profiles.map(p=>({value:p.id,label:p.name||p.id}))} value={value.elderly_id} onChange={e=>set('elderly_id',e.target.value)}/>}
+    <Field label="Doctor's name" required maxLength={120} value={value.provider} onChange={e=>set('provider',e.target.value)}/>
+    <Field label="Hospital / clinic (optional)" maxLength={200} value={value.location} onChange={e=>set('location',e.target.value)}/>
+    <Field label="Date" type="date" required min={now.date} value={value.appointment_date} onChange={e=>set('appointment_date',e.target.value)}/>
+    <Field label="Time" type="time" required value={value.appointment_time} onChange={e=>set('appointment_time',e.target.value)}/>
+    <Field label="Reason" maxLength={500} value={value.reason} onChange={e=>set('reason',e.target.value)}/>
+  </div>;
+}
+function AppointmentManagement({user,profiles,appointments,reload}){
+  const staff=user.role==='coordinator'||user.role==='admin';
+  const showPerson=profiles.length>1;
+  const [form,setForm]=useState({...EMPTY_APPT,elderly_id:profiles[0]?.id||''});
+  const [editing,setEditing]=useState(null); // { id, ...fields }
+  const [busy,setBusy]=useState(''); const [msg,setMsg]=useState(null);
+  const [showPast,setShowPast]=useState(false);
+  const now=nowInAppZone(); const {upcoming,history}=splitAppointments(appointments,now);
+  const rows=showPast?[...upcoming,...history]:upcoming;
+  async function run(key,fn,ok){ setBusy(key); setMsg(null); try{ await fn(); setMsg({type:'success',text:ok}); reload(); return true; }catch(e){ setMsg({type:'error',text:e.message||'Something went wrong. Please try again.'}); return false; }finally{ setBusy(''); } }
+  async function add(){
+    const f={...form,elderly_id:form.elderly_id||profiles[0]?.id||''}; const err=apptFormError(f,nowInAppZone()); if(err){ setMsg({type:'error',text:err}); return; }
+    if(await run('add',()=>post('/api/appointments',f),'Appointment added. It now appears in the reminders.')) setForm({...EMPTY_APPT,elderly_id:f.elderly_id});
+  }
+  async function saveEdit(){
+    const {id,...f}=editing; const old=appointments.find(a=>a.id===id);
+    const moved=old&&(old.appointment_date!==f.appointment_date||old.appointment_time!==f.appointment_time);
+    const err=!f.provider.trim()?'Please enter the doctor\'s name.':moved?apptFormError(f,nowInAppZone()):null; if(err){ setMsg({type:'error',text:err}); return; }
+    if(await run('edit:'+id,()=>put(`/api/appointments/${id}`,{provider:f.provider,location:f.location,appointment_date:f.appointment_date,appointment_time:f.appointment_time,reason:f.reason}),'Appointment updated.')) setEditing(null);
+  }
+  const cancel=a=>{ if(confirm(`Cancel the appointment with ${a.provider} on ${a.appointment_date} at ${a.appointment_time}?`)) run('cancel:'+a.id,()=>patch(`/api/appointments/${a.id}/status`,{status:'Cancelled'}),'Appointment cancelled.'); };
+  const complete=a=>run('done:'+a.id,()=>patch(`/api/appointments/${a.id}/status`,{status:'Completed'}),'Appointment marked as completed.');
+  return <section className="card space-y-5" aria-labelledby="manage-appointments-title">
+    <div><h3 id="manage-appointments-title" className="text-2xl font-black">Manage Appointments</h3>
+      <p className="text-sm text-brand-muted">{staff?'Add, edit or cancel appointments for any elderly person.':user.role==='family'?'Add, edit or cancel appointments for the people linked to your account.':'Add, edit or cancel your own appointments.'} Changes appear in the reminders straight away.</p></div>
+    <div aria-live="polite">{msg&&<p role={msg.type==='error'?'alert':'status'} className={`rounded-xl border p-3 font-semibold ${msg.type==='error'?'border-red-200 bg-red-50 text-red-800':'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>{msg.text}</p>}</div>
+    <div className="rounded-xl border border-brand-border p-4 space-y-4"><h4 className="text-lg font-black">Add an appointment</h4>
+      {!showPerson&&user.role!=='elderly'&&<p className="text-sm text-brand-muted">For: <b className="text-brand-forest">{profiles[0]?.name||'Elderly profile'}</b></p>}
+      <AppointmentForm profiles={profiles} value={form} onChange={setForm} showPerson={showPerson}/>
+      <button className="btn-primary min-h-[48px]" disabled={Boolean(busy)} onClick={add}>{busy==='add'?'Adding…':'Add appointment'}</button></div>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-lg font-black">{showPast?'All appointments':'Upcoming appointments'} ({rows.length})</h4>
+        {history.length>0&&<button type="button" className="btn-light btn-small min-h-[44px]" aria-pressed={showPast} onClick={()=>setShowPast(v=>!v)}>{showPast?'Hide past and cancelled':`Show past and cancelled (${history.length})`}</button>}</div>
+      {!rows.length&&<p className="text-brand-muted rounded-xl bg-brand-canvas/40 p-4">No upcoming appointments to manage.</p>}
+      <div className="grid lg:grid-cols-2 gap-4">{rows.map(a=>{ const isEditing=editing?.id===a.id; const active=!['Cancelled','Completed'].includes(a.status);
+        return <article key={a.id} className="rounded-xl border border-brand-border p-4 space-y-3">
+          <div className="flex justify-between gap-2"><h5 className="text-lg font-black break-words">{a.provider}{a.elderly_name&&user.role!=='elderly'&&<span className="font-semibold text-brand-muted"> · {a.elderly_name}</span>}</h5><Badge>{a.status}</Badge></div>
+          {isEditing?<><AppointmentForm profiles={profiles} value={editing} onChange={setEditing} showPerson={false}/>
+            <div className="flex flex-wrap gap-2"><button className="btn-primary btn-small min-h-[44px]" disabled={Boolean(busy)} onClick={saveEdit}>{busy==='edit:'+a.id?'Saving…':'Save changes'}</button><button className="btn-light btn-small min-h-[44px]" onClick={()=>setEditing(null)}>Cancel editing</button></div></>
+          :<><p>📅 {a.appointment_date} at {a.appointment_time}</p><p className="text-slate-500">{a.location||'No clinic given'} · {a.reason||'No reason given'}</p>
+            {active&&<div className="flex flex-wrap gap-2">
+              <button className="btn-light btn-small min-h-[44px]" disabled={Boolean(busy)} onClick={()=>{setMsg(null);setEditing({id:a.id,elderly_id:a.elderly_id,provider:a.provider||'',location:a.location||'',appointment_date:a.appointment_date||'',appointment_time:a.appointment_time||'',reason:a.reason||''});}} aria-label={`Edit appointment with ${a.provider}`}>Edit</button>
+              <button className="btn-light btn-small min-h-[44px]" disabled={Boolean(busy)} onClick={()=>cancel(a)} aria-label={`Cancel appointment with ${a.provider}`}>{busy==='cancel:'+a.id?'Cancelling…':'Cancel appointment'}</button>
+              <button className="btn-primary btn-small min-h-[44px]" disabled={Boolean(busy)} onClick={()=>complete(a)}>{busy==='done:'+a.id?'Saving…':'Mark completed'}</button></div>}</>}
+        </article>; })}</div>
+    </div>
   </section>;
 }
 function Emergency({user,profiles}){
@@ -211,8 +255,45 @@ function Emergency({user,profiles}){
       {a.status==='Active'&&['caregiver','coordinator','admin','family'].includes(user.role)&&<button className="btn-primary btn-small" onClick={async()=>{const o=prompt('Outcome','Help reached and situation is safe.');if(o!==null){await patch(`/api/emergency/${a.id}/resolve`,{outcome:o});reload();}}}>Resolve alert</button>}
     </article>)}</div>{!data?<LoadState error={error}/>:!data.alerts?.length&&<Empty text="No emergency alerts."/>}</div>;
 }
+// Caregivers a coordinator/admin may assign to a trip: approved profile, active account, not offline.
+// The API enforces the same rules; this only keeps the list honest.
+function assignableCaregivers(list){
+  return (list||[]).filter(c=>c.status==='approved'&&(c.user?.status||'active')==='active'&&c.availability!=='offline')
+    .sort((a,b)=>(a.availability==='available'?0:1)-(b.availability==='available'?0:1)||String(a.name||'').localeCompare(String(b.name||'')));
+}
+const AVAILABILITY_LABEL={available:'Available',busy:'Busy'};
+function TripCaregiverAssign({trip,caregivers,loadError,onDone}){
+  const [open,setOpen]=useState(false); const [q,setQ]=useState(''); const [sel,setSel]=useState(trip.assigned_caregiver_id||''); const [busy,setBusy]=useState(false); const [msg,setMsg]=useState(null);
+  const options=assignableCaregivers(caregivers);
+  const shown=options.filter(c=>!q.trim()||`${c.name||''} ${c.specialization||''}`.toLowerCase().includes(q.trim().toLowerCase()));
+  async function save(){
+    if(!sel){ setMsg({type:'error',text:'Please choose a caregiver.'}); return; }
+    setBusy(true); setMsg(null);
+    try{ await patch(`/api/transport/${trip.id}`,{assigned_caregiver_id:sel}); setOpen(false); onDone('Caregiver assigned.'); }
+    catch(e){ setMsg({type:'error',text:e.message||'Could not assign the caregiver.'}); }
+    finally{ setBusy(false); }
+  }
+  if(!open) return <button className="btn-primary btn-small min-h-[44px]" onClick={()=>{setOpen(true);setMsg(null);}}>{trip.assigned_caregiver_id?'Change caregiver':'Assign caregiver'}</button>;
+  return <div className="w-full rounded-xl border border-brand-border p-3 space-y-3" role="group" aria-label={`Assign a caregiver to the trip to ${trip.destination}`}>
+    {loadError?<p role="alert" className="text-sm font-semibold text-red-800">Could not load caregivers: {loadError}</p>
+    :!caregivers?<p className="text-sm text-brand-muted">Loading caregivers…</p>
+    :!options.length?<p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900">No caregivers are available to assign right now. Caregivers must be approved, active and not offline.</p>
+    :<>{options.length>5&&<Field label="Search caregivers" value={q} onChange={e=>setQ(e.target.value)} placeholder="Name or specialty"/>}
+      <Field label="Caregiver" options={[{value:'',label:shown.length?'Choose a caregiver':'No caregivers match your search'},...shown.map(c=>({value:c.id,label:`${c.name||'Caregiver'} · ${AVAILABILITY_LABEL[c.availability]||c.availability||'Unknown'} · ${c.specialization||'General care'}`}))]} value={shown.some(c=>c.id===sel)?sel:''} onChange={e=>{setSel(e.target.value);setMsg(null);}}/></>}
+    {msg&&<p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-800">{msg.text}</p>}
+    <div className="flex flex-wrap gap-2">{options.length>0&&<button className="btn-primary btn-small min-h-[44px]" disabled={busy||!sel} onClick={save}>{busy?'Saving…':'Save caregiver'}</button>}<button className="btn-light btn-small min-h-[44px]" onClick={()=>setOpen(false)}>Close</button></div>
+  </div>;
+}
+function useStaffCaregivers(enabled){
+  const [state,setState]=useState({list:null,error:''});
+  useEffect(()=>{ if(!enabled) return; let live=true; api('/api/caregivers').then(d=>{ if(live) setState({list:d.caregivers||[],error:''}); }).catch(e=>{ if(live) setState({list:null,error:e.message||'Request failed'}); }); return()=>{ live=false; }; },[enabled]);
+  return state;
+}
 function Transport({user,profiles}){
   const {data,error,reload}=useData('/api/transport');
+  const staff=user.role==='coordinator'||user.role==='admin';
+  const cgState=useStaffCaregivers(staff);
+  const [tripMsg,setTripMsg]=useState('');
   // Re-evaluate 'now' (Asia/Karachi) every minute so past time slots disappear while the page is open.
   const [now,setNow]=useState(()=>nowInAppZone());
   useEffect(()=>{ const t=setInterval(()=>setNow(nowInAppZone()),60000); return()=>clearInterval(t); },[]);
@@ -250,11 +331,14 @@ function Transport({user,profiles}){
       <div className="flex flex-wrap gap-2" role="group" aria-label="Available dates">{quickDates.map(d=><button key={d} type="button" aria-pressed={form.travel_date===d} className={`rounded-xl border px-3 py-2 min-h-[44px] text-sm font-bold ${form.travel_date===d?'border-primary bg-brand-mint/60 text-brand-forest':'border-brand-border bg-white text-brand-muted hover:bg-brand-canvas'}`} onClick={()=>setDate(d)}>{quickDateLabel(d,now.date)} <span className="font-semibold">· {transportSlots(d,now).length} times</span></button>)}</div>
       {(timeError||msg)&&<p role={(msg?.type||'error')==='error'?'alert':'status'} className={`rounded-xl border p-3 text-sm font-semibold ${(msg?.type||'error')==='error'?'border-red-200 bg-red-50 text-red-800':'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>{msg?.text||(slots.length?timeError:'There are no times left on this date. Please choose another date.')}</p>}
       <button className="btn-primary" disabled={saving||Boolean(timeError)} onClick={create}>{saving?'Submitting…':'Submit transport request'}</button></section>}
+    {tripMsg&&<p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 font-semibold text-emerald-900">{tripMsg}</p>}
     <div className="grid lg:grid-cols-2 gap-4">{(data?.trips||[]).map(t=><article key={t.id} className="card space-y-2">
       <div className="flex justify-between"><h3 className="text-xl font-black">{t.destination}</h3><Badge>{t.status}</Badge></div>
       <p>From {t.pickup_location} · {t.travel_date} at {t.travel_time}</p><p className="text-slate-500">Elderly: {t.elderly_name} {t.assigned_provider&&<>· Provider: <b>{t.assigned_provider}</b></>} {t.notes&&<>· {t.notes}</>}</p>
-      {(user.role==='coordinator'||user.role==='admin')&&<div className="flex flex-wrap gap-2">
-        <button className="btn-primary btn-small" onClick={async()=>{const p=prompt('Transport provider / driver name');if(p){await patch(`/api/transport/${t.id}`,{assigned_provider:p,status:'Assigned'});reload();}}}>Assign provider</button>
+      <p className="text-sm">Caregiver: {t.caregiver_name?<b>{t.caregiver_name}</b>:<span className="text-brand-muted">Not assigned yet</span>}</p>
+      {staff&&<div className="flex flex-wrap gap-2">
+        {!['Completed','Cancelled'].includes(t.status)&&<TripCaregiverAssign trip={t} caregivers={cgState.list} loadError={cgState.error} onDone={m=>{setTripMsg(m);reload();}}/>}
+        <button className="btn-light btn-small" onClick={async()=>{const p=prompt('Transport provider / driver name',t.assigned_provider||'');if(p){await patch(`/api/transport/${t.id}`,{assigned_provider:p,status:'Assigned'});reload();}}}>Assign provider</button>
         {!['Completed','Cancelled'].includes(t.status)&&<button className="btn-light btn-small" onClick={()=>reschedule(t)}>Reschedule</button>}
         <button className="btn-light btn-small" onClick={async()=>{await patch(`/api/transport/${t.id}`,{status:'In Progress'});reload();}}>Start trip</button>
         <button className="btn-light btn-small" onClick={async()=>{await patch(`/api/transport/${t.id}`,{status:'Completed'});reload();}}>Complete</button>

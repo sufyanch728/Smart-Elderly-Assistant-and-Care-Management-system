@@ -29,7 +29,7 @@ check('SOS create + priority deliveries',sos.status===201&&sos.data.alert.delive
 check('SOS resolve',(await call(`/api/emergency/${sos.data.alert.id}/resolve`,'PATCH',{outcome:'Safe'},'coordinator')).data.alert.status==='Resolved');
 const meds=await call('/api/medications','GET',null,'elderly');
 check('medicine mark taken',(await call(`/api/medications/${meds.data.medications[0].id}/record`,'POST',{status:'taken'},'elderly')).status===201);
-const appt=await call('/api/appointments','POST',{elderly_id:pid,provider:'Test Clinic',location:'Bahawalpur',appointment_date:'2027-01-10',appointment_time:'11:00',reason:'Checkup'},'family');
+const appt=await call('/api/appointments','POST',{elderly_id:pid,provider:'Test Clinic',location:'Bahawalpur',appointment_date:new Date(Date.now()+30*86400000).toISOString().slice(0,10),appointment_time:'11:00',reason:'Checkup'},'family');
 check('appointment create',appt.status===201);
 const trip=await call('/api/transport','POST',{elderly_id:pid,destination:'Test Hospital',pickup_location:'Home',travel_date:new Date(Date.now()+30*86400000).toISOString().slice(0,10),travel_time:'10:00'},'elderly');
 check('transport create',trip.status===201);
