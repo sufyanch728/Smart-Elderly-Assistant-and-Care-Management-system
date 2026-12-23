@@ -192,7 +192,7 @@ for(const f of ['ElderlyDashboard.jsx','FamilyDashboard.jsx','CaregiverDashboard
   const s=dash(f); check(`${f}: no appointment booking in the reminder section`,!/Book appointment/i.test(s)&&!/post\(\s*'\/api\/appointments'/.test(s));
 }
 const apptPage=appSrc.slice(appSrc.indexOf('function Appointments('),appSrc.indexOf('function AppointmentManagement('));
-check('Appointments page: reminders only for elderly/family/caregiver (booking only in staff tools)',!/post\(/.test(apptPage)&&/staff&&<AppointmentManagement/.test(apptPage)&&/const staff=user\.role==='coordinator'\|\|user\.role==='admin'/.test(apptPage));
+check('Appointments page: reminders are read-only; changes only in the separate Manage Appointments section (Stage H.1: elderly/family/staff, never caregivers)',!/post\(/.test(apptPage)&&/canManage&&<AppointmentManagement/.test(apptPage)&&/MANAGE_APPOINTMENT_ROLES=\['elderly','family','coordinator','admin'\]/.test(appSrc));
 const remSrc=fs.readFileSync(path.join(root,'frontend','src','components','AppointmentReminders.jsx'),'utf8');
 check('reminder component has no booking actions',!/post\(|patch\(|del\(/.test(remSrc));
 

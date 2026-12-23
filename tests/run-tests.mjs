@@ -54,8 +54,10 @@ function startServer(p, dbPath, extraEnv = {}, nodeArgs = [], logFile = null) {
   return { child, getLog: () => log };
 }
 
+// Default wait is 15 s; set TEST_SERVER_START_TIMEOUT_MS on slow disks (fresh SQLite files are created per run).
+const startTries = Math.max(60, Math.ceil((Number(process.env.TEST_SERVER_START_TIMEOUT_MS) || 15000) / 250));
 async function waitForHealth(url, srv) {
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < startTries; i++) {
     try { const r = await fetch(`${url}/api/health`); if (r.ok) return; } catch {}
     if (srv.child.exitCode !== null) break;
     await new Promise(r => setTimeout(r, 250));
@@ -130,6 +132,8 @@ try {
   });
   console.log('\n=== Stage H: registration approvals, transport scheduling, appointment reminders ===');
   const sh = await run('stage-h-test.mjs', { API_BASE: resetBase, TEST_EMAIL_LOG: emailLogFile });
+  console.log('\n=== Stage H.1: elderly/family appointments, Coordinator label, transport caregiver assignment ===');
+  const sh1 = await run('stage-h1-test.mjs', { API_BASE: resetBase });
   console.log('\n=== Supabase Auth adapter & config matrix tests ===');
   const sa = await run('supabase-auth-adapter-test.mjs');
   console.log('\n=== Auth migration (AUTH_MODE=local provider) tests ===');
@@ -139,7 +143,7 @@ try {
     TEST_SQLITE_PATH: localAuthDbFile,
     TEST_SERVER_LOG: localAuthLogFile,
   });
-  code = a || s || m || cmp || emg || rep || crd || av || pr || sh || sa || am;
+  code = a || s || m || cmp || emg || rep || crd || av || pr || sh || sh1 || sa || am;
   console.log(`\nOverall: ${code ? 'FAILED' : 'ALL PASSED'}`);
 } catch (e) { console.error(e.message); }
 finally {

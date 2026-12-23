@@ -500,6 +500,7 @@ export function CoordinatorDashboard({ user, go }) {
                     <p className="font-bold text-sm text-brand-forest truncate">{tr.destination}</p>
                     <p className="text-xs text-brand-muted truncate">
                       {tr.elderly_name} · {fmtShortDate(tr.travel_date)} at {fmtTime12(tr.travel_time)}
+                      {tr.caregiver_name ? ` · Caregiver: ${tr.caregiver_name}` : ''}
                       {tr.assigned_provider ? ` · ${tr.assigned_provider}` : ''}
                     </p>
                   </div>

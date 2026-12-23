@@ -535,7 +535,7 @@ export function AuthPage({ onLogin, notice = '' }) {
     { value: 'elderly', label: 'Elderly person' },
     { value: 'family', label: 'Family member' },
     { value: 'caregiver', label: 'Caregiver' },
-    { value: 'coordinator', label: 'Care coordinator' },
+    { value: 'coordinator', label: 'Coordinator' },
     ...(needsAdmin ? [{ value: 'admin', label: 'Admin (first account setup)' }] : []),
   ];
 

@@ -139,7 +139,7 @@ export function FamilyDashboard({ user, go, profiles = [], onNotificationsChange
         icon: 'car',
         tone: 'bg-purple-50 text-purple-800 border-purple-200',
         title: `Transport: ${t.destination}`,
-        detail: `${fmtShortDate(t.travel_date)} at ${fmtTime12(t.travel_time)} · ${t.status}`,
+        detail: `${fmtShortDate(t.travel_date)} at ${fmtTime12(t.travel_time)} · ${t.status}${t.caregiver_name ? ` · Caregiver: ${t.caregiver_name}` : ''}`,
       });
     }
 
