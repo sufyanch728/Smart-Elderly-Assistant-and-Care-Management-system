@@ -1,0 +1,16 @@
+# Never upload secrets, local data or build/test leftovers to Vercel.
+.env
+.env.*
+**/.env
+**/.env.*
+!backend/.env.example
+backend/data
+*.db
+*.db-*
+node_modules
+**/node_modules
+frontend/dist
+tests
+docs
+.git
+*.log

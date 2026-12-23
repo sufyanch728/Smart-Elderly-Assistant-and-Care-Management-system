@@ -57,7 +57,7 @@ const ROLE_CHUNKS={
   elderly:['elderly','emergency','notifications','complaints'],
   family:['family','emergency','notifications','complaints'],
   caregiver:['caregiver','emergency','notifications'],
-  coordinator:['coordinator','admin','emergency','notifications','complaints','analytics'],
+  coordinator:['coordinator','emergency','notifications','complaints','analytics'],
   admin:['admin','emergency','notifications','complaints','analytics'],
 };
 const DASHBOARD_CHUNKS=['elderly','family','caregiver','coordinator','admin'];
@@ -328,7 +328,7 @@ function Admin({user}){
   const s=summary.data?.summary||{};
   async function downloadCsv(){ const res=await fetch('/api/reports/export.csv',{credentials:'same-origin'});
     if(!res.ok){alert('CSV export failed');return;} const blob=await res.blob(); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='smart-elderly-requests.csv'; a.click(); }
-  return <div className="space-y-6"><h2 className="text-3xl font-black">📊 Reports &amp; Settings</h2>
+  return <div className="space-y-6"><h2 className="text-3xl font-black">{user.role==='admin'?'📊 Reports & Settings':'📊 Operational Reports'}</h2>
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-4"><Stat icon="👥" label="Users" value={s.users}/><Stat icon="🙋" label="Requests" value={s.requests}/><Stat icon="🚨" label="Active emergencies" value={s.active_emergency_alerts}/><Stat icon="⭐" label="Average rating" value={s.average_rating}/></div>
     <section className="card"><h3 className="text-xl font-black mb-3">Reports &amp; analytics</h3>
       <div className="grid sm:grid-cols-3 gap-4 text-lg"><div><b>Requests by status</b>{Object.entries(s.requests_by_status||{}).map(([k,v])=><div key={k} className="flex justify-between"><span>{k}</span><b>{v}</b></div>)}</div>
@@ -404,12 +404,17 @@ export default function App(){
       ],
     },
     {
+      label:'Operations & Reports',
+      items:[
+        {id:'analytics',icon:'activity',label:'Analytics & Exports',roles:['coordinator','admin']},
+        {id:'admin',icon:'chart',label:user.role==='admin'?'Reports & Settings':'Reports',roles:['coordinator','admin']},
+      ],
+    },
+    {
       label:'Administration',
       items:[
-        {id:'users',icon:'users',label:'Users & Roles',roles:['coordinator','admin']},
-        {id:'audit',icon:'fileText',label:'Audit Log',roles:['coordinator','admin']},
-        {id:'analytics',icon:'activity',label:'Analytics & Exports',roles:['coordinator','admin']},
-        {id:'admin',icon:'chart',label:'Reports & Settings',roles:['coordinator','admin']},
+        {id:'users',icon:'users',label:'Users & Roles',roles:['admin']},
+        {id:'audit',icon:'fileText',label:'Audit Log',roles:['admin']},
         {id:'states',icon:'palette',label:'UI States',roles:['elderly','family','caregiver','coordinator','admin']},
       ],
     },
@@ -447,7 +452,7 @@ export default function App(){
       {id:'dashboard',icon:'home',label:'Overview'},
       {id:'requests',icon:'requests',label:'Requests'},
       {id:'tasks',icon:'tasks',label:'Tasks'},
-      {id:'users',icon:'users',label:'Users'},
+      {id:'emergency',icon:'siren',label:'Alerts'},
       {id:'more',icon:'menu',label:'Menu'},
     ],
     admin:[

@@ -361,13 +361,15 @@ function UserDetail({id,me,onClose,onChanged,toast}){
 
 function CreateUser({onClose,onCreated,toast}){
   const [form,setForm]=useState({name:'',email:'',phone:'',role:'family'}); const [busy,setBusy]=useState(false); const [result,setResult]=useState(null); const [err,setErr]=useState('');
+  const setup=useData('/api/auth/setup-status');
+  const isProviderMode=setup.data?.auth_mode==='supabase'||setup.data?.auth_mode==='local';
   const set=(k,v)=>setForm(f=>({...f,[k]:v}));
   async function submit(e){ e.preventDefault(); setBusy(true); setErr(''); try{ const r=await post('/api/auth/users',form); setResult(r); onCreated(); toast(`${r.user.name} created.`); }catch(e){ setErr(e.message); }finally{ setBusy(false); } }
   if(result) return <Modal title="Account created" onClose={onClose} footer={<button className="btn-primary btn-small" onClick={onClose} data-autofocus>Done</button>}>
     {result.setup_code
       ?<><p><b>{result.user.name}</b> ({ROLE_LABEL[result.user.role]}) has been created. Give them this one-time setup code. On the login page they choose <b>Forgot password</b>, enter their email, this code and a new password.</p>
         <p className="my-4 text-center text-4xl font-black tracking-[0.3em] select-all">{result.setup_code}</p><p className="text-sm text-slate-600">Expires {fmtDateTime(result.expires_at)}. It is not shown again.</p></>
-      :<p>{result.message}</p>}</Modal>;
+      :<p className={result.setup_email_sent===false?'rounded-xl bg-amber-50 border border-amber-200 p-3 text-amber-950 font-semibold':''}>{result.message}</p>}</Modal>;
   return <Modal title="Add user" onClose={onClose}>
     <form className="space-y-4" onSubmit={submit}>
       {err&&<div className="rounded-xl bg-red-50 border border-red-200 p-3 text-red-800 font-semibold" role="alert">{err}</div>}
@@ -375,8 +377,9 @@ function CreateUser({onClose,onCreated,toast}){
       <Field label="Email" type="email" required value={form.email} onChange={e=>set('email',e.target.value)}/>
       <Field label="Phone (optional)" value={form.phone} onChange={e=>set('phone',e.target.value)}/>
       <Field label="Role" options={ROLES.map(r=>({value:r,label:ROLE_LABEL[r]}))} value={form.role} onChange={e=>set('role',e.target.value)}/>
-      {['admin','coordinator'].includes(form.role)&&<p className="text-sm text-amber-900">This role can see sensitive information about every elderly person.</p>}
-      <p className="text-sm text-slate-600">You do not set a password. The new user receives a one-time setup code and chooses their own password.</p>
+      {form.role==='admin'&&<p className="text-sm text-amber-900">Administrators can manage users, roles, system settings, and view sensitive information for all elderly people.</p>}
+      {form.role==='coordinator'&&<p className="text-sm text-amber-900">Coordinators manage requests, caregiver assignments, emergencies, complaints, and operational reports for elderly people (without admin settings or user management access).</p>}
+      <p className="text-sm text-slate-600">{isProviderMode?'You do not set a password. A 6-digit password setup code will be emailed to the new user so they can verify their email and choose their own password.':'You do not set a password. The new user receives a one-time setup code and chooses their own password.'}</p>
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2"><button type="button" className="btn-light btn-small" onClick={onClose}>Cancel</button><button className="btn-primary btn-small" disabled={busy}>{busy?'Creating…':'Create user'}</button></div>
     </form></Modal>;
 }

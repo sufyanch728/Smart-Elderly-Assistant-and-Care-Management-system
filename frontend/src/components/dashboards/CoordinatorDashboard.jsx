@@ -398,12 +398,7 @@ export function CoordinatorDashboard({ user, go }) {
               compact
               icon="users"
               title="No approved caregivers"
-              description="Approve caregiver accounts in Users to start assigning tasks."
-              action={
-                <button type="button" className="btn-light btn-small" onClick={() => go('users')}>
-                  Open Users
-                </button>
-              }
+              description="Ask an administrator to approve caregiver accounts in User Management so tasks can be assigned."
             />
           )}
         </SectionCard>

@@ -116,6 +116,8 @@ try {
   const emg = await run('emergency-notifications-test.mjs');
   console.log('\n=== Analytics & reporting tests (Stage G) ===');
   const rep = await run('analytics-reports-test.mjs');
+  console.log('\n=== Coordinator dashboard, creation & RBAC tests ===');
+  const crd = await run('coordinator-test.mjs');
   console.log('\n=== Password reset (legacy Resend email) tests ===');
   const pr = await run('password-reset-test.mjs', {
     API_BASE: resetBase,
@@ -133,7 +135,7 @@ try {
     TEST_SQLITE_PATH: localAuthDbFile,
     TEST_SERVER_LOG: localAuthLogFile,
   });
-  code = a || s || m || cmp || emg || rep || pr || sa || am;
+  code = a || s || m || cmp || emg || rep || crd || pr || sa || am;
   console.log(`\nOverall: ${code ? 'FAILED' : 'ALL PASSED'}`);
 } catch (e) { console.error(e.message); }
 finally {
