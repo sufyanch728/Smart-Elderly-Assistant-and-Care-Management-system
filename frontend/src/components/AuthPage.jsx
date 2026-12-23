@@ -264,6 +264,56 @@ function SelectField({ label, value, onChange, options, disabled = false, name }
   );
 }
 
+const RESET_STEPS = ['Email', 'Verify code', 'New password'];
+const RESET_MAX_TRIES = 5;
+const RESEND_COOLDOWN_SECONDS = 30;
+
+// "1 Email — 2 Verify code — 3 New password", current step highlighted (teal), done steps ticked.
+function ResetSteps({ step }) {
+  return (
+    <ol className="mb-6 grid grid-cols-3 gap-2" aria-label="Password reset steps">
+      {RESET_STEPS.map((label, i) => {
+        const n = i + 1;
+        const state = n < step ? 'done' : n === step ? 'current' : 'todo';
+        return (
+          <li
+            key={label}
+            className="relative flex min-w-0 flex-col items-center gap-1.5 text-center"
+            aria-current={state === 'current' ? 'step' : undefined}
+          >
+            <span
+              className={`relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 text-sm font-extrabold ${
+                state === 'current'
+                  ? 'border-primary bg-primary text-white'
+                  : state === 'done'
+                  ? 'border-primary bg-brand-mint text-brand-forest'
+                  : 'border-brand-border bg-white text-brand-muted'
+              }`}
+            >
+              {state === 'done' ? '✓' : n}
+            </span>
+            <span
+              className={`text-xs sm:text-sm font-bold leading-tight ${
+                state === 'current' ? 'text-brand-forest' : 'text-brand-muted'
+              }`}
+            >
+              <span className="sr-only">Step {n}: </span>
+              {label}
+              {state === 'done' && <span className="sr-only"> (done)</span>}
+            </span>
+            {n < RESET_STEPS.length && (
+              <span
+                aria-hidden="true"
+                className={`absolute left-[calc(50%+1.25rem)] right-[calc(-50%+1.25rem)] top-4 h-0.5 rounded ${n < step ? 'bg-primary' : 'bg-brand-border'}`}
+              />
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 function NoticeBanner({ message, tone = 'info' }) {
   if (!message) return null;
   const styles =
@@ -303,6 +353,11 @@ export function AuthPage({ onLogin, notice = '' }) {
     specialization: '',
   });
   const [code, setCode] = useState('');
+  // 3-step password reset: 1 email -> 2 verify code (server) -> 3 new password.
+  const [resetStep, setResetStep] = useState(1);
+  const [resetTicket, setResetTicket] = useState('');
+  const [wrongTries, setWrongTries] = useState(0);
+  const [resendIn, setResendIn] = useState(0);
   const [confirmPassword, setConfirmPassword] = useState('');
   const [verifyCode, setVerifyCode] = useState('');
   const [needsAdmin, setNeedsAdmin] = useState(false);
@@ -311,6 +366,22 @@ export function AuthPage({ onLogin, notice = '' }) {
   const [errors, setErrors] = useState({});
   const [busyAction, setBusyAction] = useState(null);
   const submittingRef = useRef(false);
+
+  useEffect(() => {
+    if (resendIn <= 0) return undefined;
+    const t = setTimeout(() => setResendIn((v) => v - 1), 1000);
+    return () => clearTimeout(t);
+  }, [resendIn]);
+
+  // Back to step 1 with nothing from the previous attempt kept (code, ticket, passwords).
+  const restartReset = () => {
+    setResetStep(1);
+    setCode('');
+    setResetTicket('');
+    setWrongTries(0);
+    setConfirmPassword('');
+    setForm((prev) => ({ ...prev, password: '' }));
+  };
 
   useEffect(() => {
     let active = true;
@@ -335,6 +406,7 @@ export function AuthPage({ onLogin, notice = '' }) {
     setMode(nextMode);
     setErrors({});
     if (!keepBanner) setBanner(null);
+    if (nextMode === 'forgot' || mode === 'forgot') restartReset();
     if (nextMode === 'forgot' || nextMode === 'register' || nextMode === 'verify') {
       setForm((prev) => ({ ...prev, password: '' }));
       setConfirmPassword('');
@@ -465,8 +537,8 @@ export function AuthPage({ onLogin, notice = '' }) {
     });
   }
 
-  async function handleForgot(e) {
-    e.preventDefault();
+  // Step 1 (and "Resend code"): ask the server to email a 6-digit code (valid 10 minutes).
+  async function sendResetCode({ resend = false } = {}) {
     const email = form.email.trim();
     if (!email) {
       setErrors({ email: 'Please enter your email address.' });
@@ -478,53 +550,101 @@ export function AuthPage({ onLogin, notice = '' }) {
       setBanner(null);
       return;
     }
-
     setErrors({});
     setBanner(null);
-    await runAction('forgot', async () => {
+    await runAction(resend ? 'resend-code' : 'forgot', async () => {
       try {
-        const d = await post('/api/auth/forgot-password', { email });
-        setBanner({ text: d.message, tone: 'success' });
+        await post('/api/auth/forgot-password', { email });
+        setCode('');
+        setResetTicket('');
+        setWrongTries(0);
+        setResendIn(RESEND_COOLDOWN_SECONDS);
+        setResetStep(2);
+        setBanner({
+          text: resend
+            ? 'A new code was sent. Check your email and spam folder. Only the newest code works.'
+            : 'Code sent. Check your email and spam folder.',
+          tone: 'success',
+        });
       } catch (err) {
         setBanner({ text: err.message, tone: 'error' });
       }
     });
   }
 
+  function handleForgot(e) {
+    e.preventDefault();
+    sendResetCode();
+  }
+
+  // Step 2: the server checks the code; only a verified code opens step 3.
+  async function handleVerifyResetCode(e) {
+    e.preventDefault();
+    const cleanCode = normalizeCode(code);
+    if (!cleanCode) {
+      setErrors({ code: 'Please enter the 6-digit reset code from your email.' });
+      return;
+    }
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setErrors({ code: 'The reset code is 6 numbers. Please check the latest email and try again.' });
+      return;
+    }
+    setErrors({});
+    setBanner(null);
+    await runAction('verify-code', async () => {
+      try {
+        const d = await post('/api/auth/verify-reset-code', { email: form.email.trim(), reset_code: cleanCode });
+        setResetTicket(d.reset_ticket || '');
+        setResetStep(3);
+        setBanner({ text: 'Code verified. Now choose your new password.', tone: 'success' });
+      } catch (err) {
+        const tries = wrongTries + 1;
+        setWrongTries(tries);
+        if (err.code === 'attempts_exceeded' || (err.code !== 'rate_limited' && tries >= RESET_MAX_TRIES)) {
+          restartReset();
+          setBanner({
+            text: 'Too many wrong codes. That code has been cancelled. Please request a new code.',
+            tone: 'error',
+          });
+          return;
+        }
+        setErrors({ code: err.message || 'That code is not correct. Please try again.' });
+      }
+    });
+  }
+
+  // Step 3: new password. The server checks the code (or the single-use ticket) again.
   async function handleReset(e) {
     e.preventDefault();
     const nextErrors = {};
-    const email = form.email.trim();
-    if (!email) nextErrors.email = 'Please enter your email address above.';
-    else if (!isValidEmail(email)) nextErrors.email = 'Please enter a valid email address.';
-    const cleanCode = normalizeCode(code);
-    if (!cleanCode) nextErrors.code = 'Please enter the 6-digit reset code from your email.';
-    else if (!/^\d{6}$/.test(cleanCode)) nextErrors.code = 'The reset code is 6 numbers. Please check the latest email and try again.';
     if (!form.password) nextErrors.password = 'Please enter a new password.';
     else if (form.password.length < 8) nextErrors.password = 'Password must be at least 8 characters.';
     if (!confirmPassword) nextErrors.confirmPassword = 'Please confirm your new password.';
     else if (form.password !== confirmPassword) nextErrors.confirmPassword = 'Passwords do not match.';
     if (Object.keys(nextErrors).length) {
       setErrors(nextErrors);
-      setBanner(null);
       return;
     }
-
     setErrors({});
     setBanner(null);
     await runAction('reset', async () => {
       try {
-        const d = await post('/api/auth/reset-password', {
-          email,
-          reset_code: cleanCode,
+        await post('/api/auth/reset-password', {
+          email: form.email.trim(),
+          reset_code: normalizeCode(code),
+          ...(resetTicket ? { reset_ticket: resetTicket } : {}),
           password: form.password,
         });
-        setBanner({ text: `${d.message} Sign in with your new password.`, tone: 'success' });
-        setCode('');
-        setConfirmPassword('');
-        setForm((prev) => ({ ...prev, password: '' }));
+        restartReset();
         setMode('login');
+        setBanner({ text: 'Password changed. Please sign in.', tone: 'success' });
       } catch (err) {
+        if (['expired_code', 'invalid_code', 'attempts_exceeded', 'invalid_otp'].includes(err.code)) {
+          // The code is no longer valid on the server: start again from step 1.
+          restartReset();
+          setBanner({ text: err.message, tone: 'error' });
+          return;
+        }
         setBanner({ text: err.message, tone: 'error' });
       }
     });
@@ -550,7 +670,11 @@ export function AuthPage({ onLogin, notice = '' }) {
     },
     forgot: {
       title: 'Reset your password',
-      subtitle: "Enter your registered email address. We'll send you a password-reset code.",
+      subtitle: [
+        "Enter your registered email address. We'll send you a 6-digit reset code.",
+        'Enter the 6-digit code we sent to your email. It expires in 10 minutes.',
+        'Choose a new password for your account.',
+      ][resetStep - 1],
     },
     verify: {
       title: 'Verify your email',
@@ -621,6 +745,8 @@ export function AuthPage({ onLogin, notice = '' }) {
                 {headingCopy.subtitle}
               </p>
             </div>
+
+            {mode === 'forgot' && <ResetSteps step={resetStep} />}
 
             {banner && <NoticeBanner message={banner.text} tone={banner.tone} />}
 
@@ -817,45 +943,39 @@ export function AuthPage({ onLogin, notice = '' }) {
 
             {mode === 'forgot' && (
               <div className="space-y-5">
-                <form onSubmit={handleForgot} noValidate className="space-y-4">
-                  <TextField
-                    label="Email address"
-                    name="email"
-                    type="email"
-                    autoComplete="email"
-                    placeholder="you@example.com"
-                    hint="Reset codes expire in 10 minutes. Check your spam folder if needed."
-                    value={form.email}
-                    onChange={(e) => setField('email', e.target.value)}
-                    error={errors.email}
-                    disabled={busy}
-                    required
-                  />
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="btn-light w-full text-base"
-                  >
-                    {busyAction === 'forgot' ? (
-                      <>
-                        <Spinner />
-                        <span>Sending code…</span>
-                      </>
-                    ) : (
-                      'Request reset code'
-                    )}
-                  </button>
-                </form>
+                {resetStep === 1 && (
+                  <form onSubmit={handleForgot} noValidate className="space-y-4">
+                    <TextField
+                      label="Email address"
+                      name="email"
+                      type="email"
+                      autoComplete="email"
+                      placeholder="you@example.com"
+                      hint="Reset codes expire in 10 minutes. Check your spam folder if needed."
+                      value={form.email}
+                      onChange={(e) => setField('email', e.target.value)}
+                      error={errors.email}
+                      disabled={busy}
+                      required
+                    />
+                    <button type="submit" disabled={busy} className="btn-primary w-full text-base">
+                      {busyAction === 'forgot' ? (
+                        <>
+                          <Spinner />
+                          <span>Sending code…</span>
+                        </>
+                      ) : (
+                        'Request reset code'
+                      )}
+                    </button>
+                  </form>
+                )}
 
-                <div className="border-t border-brand-border pt-5">
-                  <h3 className="text-[15px] font-bold text-brand-forest">
-                    Enter your reset code
-                  </h3>
-                  <p className="mt-1 mb-4 text-sm text-brand-muted">
-                    Check your email for the 6-digit code and choose a new password.
-                  </p>
-
-                  <form onSubmit={handleReset} noValidate className="space-y-4">
+                {resetStep === 2 && (
+                  <form onSubmit={handleVerifyResetCode} noValidate className="space-y-4">
+                    <p className="text-sm text-brand-muted">
+                      Code sent to <b className="text-brand-forest break-all">{form.email.trim()}</b>
+                    </p>
                     <TextField
                       label="Reset code"
                       name="reset_code"
@@ -864,6 +984,7 @@ export function AuthPage({ onLogin, notice = '' }) {
                       value={code}
                       inputMode="numeric"
                       pattern="[0-9]*"
+                      maxLength={6}
                       spellCheck={false}
                       onChange={(e) => {
                         // Digits only; a pasted "482 915" or "482-915" becomes "482915".
@@ -874,6 +995,52 @@ export function AuthPage({ onLogin, notice = '' }) {
                       disabled={busy}
                       required
                     />
+                    {wrongTries > 0 && wrongTries < RESET_MAX_TRIES && (
+                      <p className="text-sm font-medium text-brand-muted" aria-live="polite">
+                        {RESET_MAX_TRIES - wrongTries} {RESET_MAX_TRIES - wrongTries === 1 ? 'try' : 'tries'} left before this code is cancelled.
+                      </p>
+                    )}
+                    <button type="submit" disabled={busy} className="btn-primary w-full text-base">
+                      {busyAction === 'verify-code' ? (
+                        <>
+                          <Spinner />
+                          <span>Checking code…</span>
+                        </>
+                      ) : (
+                        'Verify code'
+                      )}
+                    </button>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                      <button
+                        type="button"
+                        disabled={busy || resendIn > 0}
+                        onClick={() => sendResetCode({ resend: true })}
+                        className="min-h-[44px] font-bold text-primary hover:text-brand-teal-dark underline-offset-4 hover:underline disabled:opacity-50 disabled:no-underline"
+                      >
+                        {busyAction === 'resend-code'
+                          ? 'Sending…'
+                          : resendIn > 0
+                          ? `Resend code (${resendIn}s)`
+                          : 'Resend code'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          restartReset();
+                          setBanner(null);
+                          setErrors({});
+                        }}
+                        className="min-h-[44px] font-semibold text-brand-muted hover:text-brand-forest underline-offset-4 hover:underline disabled:opacity-50"
+                      >
+                        Use a different email
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {resetStep === 3 && (
+                  <form onSubmit={handleReset} noValidate className="space-y-4">
                     <PasswordField
                       label="New password"
                       name="new_password"
@@ -902,11 +1069,7 @@ export function AuthPage({ onLogin, notice = '' }) {
                       disabled={busy}
                       required
                     />
-                    <button
-                      type="submit"
-                      disabled={busy}
-                      className="btn-primary w-full text-base"
-                    >
+                    <button type="submit" disabled={busy} className="btn-primary w-full text-base">
                       {busyAction === 'reset' ? (
                         <>
                           <Spinner />
@@ -917,7 +1080,7 @@ export function AuthPage({ onLogin, notice = '' }) {
                       )}
                     </button>
                   </form>
-                </div>
+                )}
 
                 <div className="pt-4 border-t border-brand-border text-center">
                   <button

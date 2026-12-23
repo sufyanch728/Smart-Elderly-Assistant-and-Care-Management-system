@@ -257,6 +257,29 @@ const RESET_GENERIC_LEGACY='If this email is registered, we have sent a 6-digit 
 const parseReset=t=>{ const [hash,exp,tries]=String(t||'').split('|'); return hash&&exp?{hash,exp:Number(exp),tries:Number(tries)||0}:null; };
 // Codes are 6 digits; accept what users paste from email ("482 915", "482-915").
 const normalizeResetCode=c=>String(c||'').replace(/[\s-]+/g,'').toUpperCase();
+const INVALID_RESET_CODE='Invalid or expired reset code. Request a new code and use the most recent email.';
+const RESET_ATTEMPTS_EXCEEDED='Too many wrong codes. This code has been cancelled. Please request a new code.';
+const resetRateLimited=(res,email)=>{ const wait=resetByEmail.blocked(email); if(wait){ res.setHeader('Retry-After',String(wait)); res.status(429).json({error:'Too many reset attempts. Please wait and try again.',code:'rate_limited'}); return true; } resetByEmail.hit(email); return false; };
+// Checks a one-time secret stored as "bcryptHash|expiresAtMs|wrongTries" in users.reset_token (the
+// legacy 6-digit code, or the provider-mode reset ticket). Wrong tries are counted; the 5th wrong
+// try cancels it; expired ones are cleared. Used by BOTH the verify step and the final reset step,
+// so the backend re-checks the secret before changing any password.
+async function checkStoredResetSecret(email,secret){
+  const user=await findUserByEmail(email);
+  const rt=user&&parseReset(user.reset_token);
+  if(!rt) return { fail:{ error:INVALID_RESET_CODE, code:'invalid_code' } };
+  if(Date.now()>rt.exp){
+    await update('users',user.id,{reset_token:''});
+    return { fail:{ error:'This reset code has expired. Please request a new code.', code:'expired_code' } };
+  }
+  if(!bcrypt.compareSync(normalizeResetCode(secret),rt.hash)){
+    const tries=rt.tries+1, cancelled=tries>=RESET_MAX_ATTEMPTS;
+    await update('users',user.id,{reset_token:cancelled?'':`${rt.hash}|${rt.exp}|${tries}`});
+    if(cancelled) await audit(user.id,'password_reset_code_cancelled','users',user.id,{ reason:'too_many_wrong_attempts' });
+    return { fail:cancelled?{ error:RESET_ATTEMPTS_EXCEEDED, code:'attempts_exceeded' }:{ error:INVALID_RESET_CODE, code:'invalid_code' } };
+  }
+  return { user };
+}
 
 r.post('/forgot-password',rateLimit({ windowMs:60*60*1000, max:10 }),wrap(async(req,res)=>{
   const email=norm(req.body?.email);
@@ -297,18 +320,65 @@ r.post('/forgot-password',rateLimit({ windowMs:60*60*1000, max:10 }),wrap(async(
   res.json({message:RESET_GENERIC_LEGACY});
 }));
 
+// Step 2 of the reset page: check the emailed code on the server before the new-password fields
+// are shown. Legacy mode: the code stays valid (and is checked again in step 3). Provider mode: the
+// Supabase OTP is consumed here, so a 10-minute single-use reset ticket (stored only as a bcrypt
+// hash) is returned for step 3.
+r.post('/verify-reset-code',rateLimit({ windowMs:15*60*1000, max:30 }),wrap(async(req,res)=>{
+  const email=norm(req.body?.email);
+  const code=normalizeResetCode(req.body?.otp_code ?? req.body?.reset_code);
+  if(!validEmail(email)) return res.status(400).json({error:'Please enter a valid email address'});
+  if(!/^\d{6}$/.test(code)) return res.status(400).json({error:'The reset code is 6 numbers. Please check the latest email and try again.',code:'invalid_code'});
+  if(resetRateLimited(res,email)) return;
+  if(isProviderMode()){
+    const provider=getAuthProvider();
+    let result;
+    try{ result=await provider.verifyRecoveryOtp({ email, token:code }); }
+    catch(e){ return res.status(e.status||400).json({error:e.message||INVALID_RESET_CODE,code:e.code||'invalid_code'}); }
+    const user=await findUserByAuthId(result.authUserId)||await findUserByEmail(email);
+    if(!user||user.status==='inactive') return res.status(400).json({error:INVALID_RESET_CODE,code:'invalid_code'});
+    if(user.auth_user_id&&user.auth_user_id!==result.authUserId) return res.status(409).json({error:'Account identity conflict detected. Contact an administrator.'});
+    const ticket=crypto.randomBytes(24).toString('hex').toUpperCase();
+    await update('users',user.id,{
+      auth_user_id:result.authUserId, auth_provider:provider.mode,
+      email_verified_at:result.emailConfirmedAt||user.email_verified_at||new Date().toISOString(),
+      reset_token:`${bcrypt.hashSync(ticket,10)}|${Date.now()+RESET_EMAIL_TTL_MS}|0`,
+    });
+    await audit(user.id,'password_reset_code_verified','users',user.id,{ auth_provider:provider.mode });
+    return res.json({verified:true,reset_ticket:ticket,message:'Code verified.'});
+  }
+  const chk=await checkStoredResetSecret(email,code);
+  if(chk.fail) return res.status(400).json(chk.fail);
+  await audit(chk.user.id,'password_reset_code_verified','users',chk.user.id,{ channel:'email' });
+  res.json({verified:true,message:'Code verified.'});
+}));
+
 r.post('/reset-password',rateLimit({ windowMs:15*60*1000, max:20 }),wrap(async(req,res)=>{
   const email=norm(req.body?.email);
   const code=req.body?.otp_code ?? req.body?.reset_code;
-  const err=requireFields({email,reset_code:code,password:req.body?.password},['email','reset_code','password']);
+  // Provider mode's 3-step page sends the single-use ticket from step 2 instead of the (consumed) OTP.
+  const err=requireFields({email,reset_code:code ?? (isProviderMode()?req.body?.reset_ticket:undefined),password:req.body?.password},['email','reset_code','password']);
   if(err) return res.status(400).json({error:err});
   if(!validEmail(email)) return res.status(400).json({error:'Please enter a valid email address'});
   const pwErr=validatePassword(req.body.password); if(pwErr) return res.status(400).json({error:pwErr});
 
+  if(isProviderMode()&&req.body?.reset_ticket){
+    // 3-step page: the OTP was verified in step 2; re-check the single-use ticket here.
+    if(resetRateLimited(res,email)) return;
+    const chk=await checkStoredResetSecret(email,req.body.reset_ticket);
+    if(chk.fail) return res.status(400).json(chk.fail);
+    const user=chk.user, provider=getAuthProvider();
+    if(!user.auth_user_id) return res.status(400).json({error:INVALID_RESET_CODE,code:'invalid_code'});
+    await update('users',user.id,{reset_token:''}); // single use, even if the update below fails
+    try{ await provider.adminUpdateUser(user.auth_user_id,{ password:String(req.body.password) }); await provider.adminRevokeSessions(user.auth_user_id); }
+    catch(e){ return res.status(e.status||502).json({error:'Unable to update the password right now. Please request a new code and try again.'}); }
+    resetByEmail.reset(email);
+    await revokeSessions(user.id);
+    await audit(user.id,'reset_password','users',user.id,{ auth_provider:provider.mode, flow:'three_step' });
+    return res.json({message:'Password changed. Please sign in.'});
+  }
   if(isProviderMode()){
-    const wait=resetByEmail.blocked(email);
-    if(wait){ res.setHeader('Retry-After',String(wait)); return res.status(429).json({error:'Too many reset attempts. Please wait and try again.',code:'rate_limited'}); }
-    resetByEmail.hit(email);
+    if(resetRateLimited(res,email)) return;
     const provider=getAuthProvider();
     let result;
     try{
@@ -338,28 +408,17 @@ r.post('/reset-password',rateLimit({ windowMs:15*60*1000, max:20 }),wrap(async(r
     return res.json({message:'Password reset successfully. Please sign in.'});
   }
 
-  // Legacy mode (AUTH_MODE=legacy rollback)
-  const INVALID_CODE='Invalid or expired reset code. Request a new code and use the most recent email.';
-  const wait=resetByEmail.blocked(email);
-  if(wait){ res.setHeader('Retry-After',String(wait)); return res.status(429).json({error:'Too many reset attempts. Please wait and try again.',code:'rate_limited'}); }
-  resetByEmail.hit(email);
-  const user=await findUserByEmail(email);
-  const rt=user&&parseReset(user.reset_token);
-  if(!rt) return res.status(400).json({error:INVALID_CODE,code:'invalid_code'});
-  if(Date.now()>rt.exp){
-    await update('users',user.id,{reset_token:''});
-    return res.status(400).json({error:'This reset code has expired. Please request a new code.',code:'expired_code'});
-  }
-  if(!bcrypt.compareSync(normalizeResetCode(code),rt.hash)){
-    const tries=rt.tries+1;
-    await update('users',user.id,{reset_token:tries>=RESET_MAX_ATTEMPTS?'':`${rt.hash}|${rt.exp}|${tries}`});
-    return res.status(400).json({error:INVALID_CODE,code:'invalid_code'});
-  }
+  // Legacy mode (AUTH_MODE=legacy rollback): the code is checked again here (never trust step 2).
+  if(resetRateLimited(res,email)) return;
+  const chk=await checkStoredResetSecret(email,code);
+  if(chk.fail) return res.status(400).json(chk.fail);
+  const user=chk.user;
+  // bcrypt-hash the new password and cancel the used code in the same update.
   await update('users',user.id,{password_hash:bcrypt.hashSync(String(req.body.password),10),reset_token:''});
   resetByEmail.reset(email);
   await revokeSessions(user.id); // a reset ends every existing session
   await audit(user.id,'reset_password','users',user.id,'Password reset with one-time code; sessions revoked');
-  res.json({message:'Password reset successfully. Please log in.'});
+  res.json({message:'Password changed. Please sign in.'});
 }));
 
 // Admin triggers a Supabase Auth password setup / reset email (no plaintext code ever returned).

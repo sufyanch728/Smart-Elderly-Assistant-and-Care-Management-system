@@ -143,7 +143,15 @@ try {
     TEST_SQLITE_PATH: localAuthDbFile,
     TEST_SERVER_LOG: localAuthLogFile,
   });
-  code = a || s || m || cmp || emg || rep || crd || av || pr || sh || sh1 || sa || am;
+  console.log('\n=== 3-step password reset (legacy + provider) tests ===');
+  const r3 = await run('reset-3step-test.mjs', {
+    API_BASE: resetBase,
+    TEST_EMAIL_LOG: emailLogFile,
+    TEST_SQLITE_PATH: resetDbFile,
+    LOCAL_API_BASE: localAuthBase,
+    TEST_AUTH_OTP_LOG: otpLogFile,
+  });
+  code = a || s || m || cmp || emg || rep || crd || av || pr || sh || sh1 || sa || am || r3;
   console.log(`\nOverall: ${code ? 'FAILED' : 'ALL PASSED'}`);
 } catch (e) { console.error(e.message); }
 finally {

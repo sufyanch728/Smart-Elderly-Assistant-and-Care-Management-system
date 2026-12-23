@@ -30,7 +30,7 @@ export async function api(path, options={}){
   // when the API server is not running or is restarting.
   if(res.status>=500&&!text.trim()) throw new Error('The API server is not reachable (it may be stopped or restarting). Make sure the backend is running, then try again.');
   if(res.status===401&&!path.startsWith('/api/auth/login')) window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT,{detail:data}));
-  if(!res.ok) throw new Error(data.error||`Request failed (${res.status})`);
+  if(!res.ok){ const e=new Error(data.error||`Request failed (${res.status})`); e.status=res.status; if(data.code) e.code=data.code; throw e; }
   return data;
 }
 export const post=(p,b)=>api(p,{method:'POST',body:JSON.stringify(b||{})});
