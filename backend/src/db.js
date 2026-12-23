@@ -5,7 +5,7 @@ import { createClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
 
 export const TABLES = {
-  users: ['id','name','email','phone','password_hash','role','status','reset_token','token_version','auth_user_id','auth_provider','email_verified_at','created_at','updated_at'],
+  users: ['id','name','email','phone','password_hash','role','status','reset_token','token_version','auth_user_id','auth_provider','email_verified_at','avatar_path','created_at','updated_at'],
   elderly_profiles: ['id','user_id','date_of_birth','address','assistance_requirements','emergency_notes','blood_group','created_at','updated_at'],
   family_members: ['id','elderly_id','user_id','name','relationship','phone','email','is_emergency_contact','priority','created_at','updated_at'],
   caregivers: ['id','user_id','specialization','availability','status','created_at','updated_at'],

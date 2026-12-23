@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { api, post, patch } from './api.js';
 import { Badge, Field, useData, Skeleton, SkeletonRows, ErrorState, Modal, ConfirmDialog, useToast, Pagination, fmtDate, fmtDateTime, timeAgo } from './ui.jsx';
 import { Icon } from './components/Icons.jsx';
+import { Avatar, AvatarEditor } from './components/Avatar.jsx';
 import {
   ActiveEmergencyBanner,
   ColumnChart,
@@ -300,12 +301,13 @@ export function UserManagement({user}){
         <div className="hidden md:block overflow-x-auto"><table className="w-full text-left">
           <thead><tr className="border-b text-slate-600"><th className="py-3 pr-3">User</th><th className="pr-3">Role</th><th className="pr-3">Status</th><th className="pr-3">Registered</th><th className="pr-3">Last activity</th><th className="text-right">Details</th></tr></thead>
           <tbody>{data.users.map(u=><tr key={u.id} className="border-b last:border-0 hover:bg-slate-50">
-            <td className="py-3 pr-3"><b>{u.name}</b>{u.id===user.id&&<span className="text-sm text-slate-500"> (you)</span>}<div className="text-sm text-slate-500">{u.email}</div></td>
+            <td className="py-3 pr-3"><div className="flex items-center gap-3"><Avatar name={u.name} src={u.avatar_url} alt="" className="h-10 w-10 rounded-full bg-brand-mint text-brand-forest text-sm"/><div className="min-w-0"><b>{u.name}</b>{u.id===user.id&&<span className="text-sm text-slate-500"> (you)</span>}<div className="text-sm text-slate-500">{u.email}</div></div></div></td>
             <td className="pr-3"><RoleBadge role={u.role}/></td><td className="pr-3"><StatusBadge status={u.status}/></td>
             <td className="pr-3 whitespace-nowrap">{fmtDate(u.created_at)}</td><td className="pr-3 whitespace-nowrap" title={fmtDateTime(u.last_activity_at)}>{timeAgo(u.last_activity_at)}</td>
             <td className="text-right"><button className="btn-light btn-small" onClick={()=>setSelected(u.id)} aria-label={`View ${u.name}`}>View</button></td></tr>)}</tbody></table></div>
         <ul className="md:hidden divide-y">{data.users.map(u=><li key={u.id}><button className="w-full text-left py-3 flex justify-between items-center gap-3" onClick={()=>setSelected(u.id)}>
-          <div className="min-w-0"><b className="block truncate">{u.name}</b><span className="text-sm text-slate-500 block truncate">{u.email}</span><span className="text-sm text-slate-500">Joined {fmtDate(u.created_at)} · {timeAgo(u.last_activity_at)}</span></div>
+          <Avatar name={u.name} src={u.avatar_url} alt="" className="h-11 w-11 rounded-full bg-brand-mint text-brand-forest text-sm"/>
+          <div className="min-w-0 flex-1"><b className="block truncate">{u.name}</b><span className="text-sm text-slate-500 block truncate">{u.email}</span><span className="text-sm text-slate-500">Joined {fmtDate(u.created_at)} · {timeAgo(u.last_activity_at)}</span></div>
           <div className="flex flex-col items-end gap-1 shrink-0"><RoleBadge role={u.role}/><StatusBadge status={u.status}/></div></button></li>)}</ul>
         <Pagination page={data.page} pages={data.pages} total={data.total} label="users" onPage={setPage}/></>}
     </section>
@@ -325,7 +327,8 @@ function UserDetail({id,me,onClose,onChanged,toast}){
   const dirty=form&&u&&(form.name!==u.name||form.email!==u.email||form.phone!==(u.phone||''));
   return <Modal wide title={u?u.name:'User details'} onClose={onClose}>
     {error?<ErrorState error={error} onRetry={reload}/>:!u||!form?<SkeletonRows rows={4}/>:<div className="space-y-6">
-      <div className="flex flex-wrap gap-2"><RoleBadge role={u.role}/><StatusBadge status={u.status}/>{self&&<span className="badge bg-slate-100 text-slate-700">This is you</span>}</div>
+      <div className="flex flex-wrap items-center gap-3"><Avatar name={u.name} src={u.avatar_url} className="h-16 w-16 rounded-full bg-brand-forest text-white text-lg"/><div className="flex flex-wrap gap-2"><RoleBadge role={u.role}/><StatusBadge status={u.status}/>{self&&<span className="badge bg-slate-100 text-slate-700">This is you</span>}</div></div>
+      {u.role==='elderly'&&!self&&<div className="rounded-xl border border-brand-border p-4"><AvatarEditor self={false} userId={u.id} name={u.name} src={u.avatar_url} onChange={()=>{reload();onChanged('Profile picture updated.');}}/></div>}
       <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-2">{[['Email',u.email],['Phone',u.phone||'—'],['Registered',fmtDateTime(u.created_at)],['Last login',u.last_login_at?fmtDateTime(u.last_login_at):'Never'],['Last activity',u.last_activity_at?fmtDateTime(u.last_activity_at):'None recorded']].map(([k,v])=><div key={k}><dt className="text-sm text-slate-500">{k}</dt><dd className="font-semibold break-all">{v}</dd></div>)}</dl>
       {data.caregiver&&<div className="rounded-xl bg-slate-50 p-4"><b>Caregiver profile</b><p>{data.caregiver.specialization} · <Badge>{data.caregiver.availability}</Badge> <Badge>{data.caregiver.status}</Badge></p></div>}
       {data.elderly_profile&&<div className="rounded-xl bg-slate-50 p-4"><b>Elderly profile</b><p>{data.elderly_profile.address||'No address'}{data.elderly_profile.blood_group?` · Blood group ${data.elderly_profile.blood_group}`:''}</p></div>}

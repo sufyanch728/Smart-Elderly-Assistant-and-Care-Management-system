@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { post } from '../../api.js';
 import { Badge, ErrorState, Skeleton, timeAgo, useData, useToast } from '../../ui.jsx';
 import { Icon } from '../Icons.jsx';
+import { Avatar } from '../Avatar.jsx';
 import {
   ActiveEmergencyBanner,
   DonutChart,
@@ -372,9 +373,12 @@ export function CoordinatorDashboard({ user, go }) {
                 return (
                   <li key={cg.id} className="rounded-xl border border-brand-border/80 bg-brand-canvas/35 p-3">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-bold text-sm text-brand-forest truncate">{cg.name}</p>
-                        <p className="text-xs text-brand-muted truncate">{cg.specialization || 'General Care'}</p>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Avatar name={cg.name} src={cg.user?.avatar_url} alt="" className="h-9 w-9 rounded-full bg-brand-mint text-brand-forest text-xs" />
+                        <div className="min-w-0">
+                          <p className="font-bold text-sm text-brand-forest truncate">{cg.name}</p>
+                          <p className="text-xs text-brand-muted truncate">{cg.specialization || 'General Care'}</p>
+                        </div>
                       </div>
                       <Badge>{cg.availability}</Badge>
                     </div>

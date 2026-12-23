@@ -12,6 +12,7 @@ import {
   useToast,
 } from '../../ui.jsx';
 import { Icon } from '../Icons.jsx';
+import { Avatar } from '../Avatar.jsx';
 import {
   ActiveEmergencyBanner,
   EmptyState,
@@ -24,7 +25,6 @@ import {
   fmtShortDate,
   fmtTime12,
   isEmergencyActive,
-  getInitials,
   greetingForHour,
   sortUpcomingAppointments,
 } from '../DashboardShared.jsx';
@@ -251,9 +251,7 @@ export function FamilyDashboard({ user, go, profiles = [], onNotificationsChange
                           : 'border-brand-border bg-white text-brand-muted hover:bg-brand-canvas'
                       }`}
                     >
-                      <span className={`inline-flex h-8 w-8 items-center justify-center rounded-full text-xs font-extrabold ${active ? 'bg-primary text-white' : 'bg-brand-canvas text-brand-forest'}`}>
-                        {getInitials(p.name)}
-                      </span>
+                      <Avatar name={p.name} src={p.user?.avatar_url} alt="" className={`h-8 w-8 rounded-full text-xs ${active ? 'bg-primary text-white' : 'bg-brand-canvas text-brand-forest'}`} />
                       <span className="font-bold text-sm text-brand-forest">{p.name || 'Elderly profile'}</span>
                     </button>
                   );
@@ -272,9 +270,7 @@ export function FamilyDashboard({ user, go, profiles = [], onNotificationsChange
               <div>
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-brand-forest text-white text-base font-extrabold">
-                      {getInitials(activeProfile.name)}
-                    </span>
+                    <Avatar name={activeProfile.name} src={activeProfile.user?.avatar_url} className="h-12 w-12 rounded-2xl bg-brand-forest text-white text-base" />
                     <div className="min-w-0">
                       <p className="text-xs font-bold uppercase tracking-wider text-primary">Profile Overview</p>
                       <h3 className="text-xl font-extrabold text-brand-forest truncate">{activeProfile.name}</h3>

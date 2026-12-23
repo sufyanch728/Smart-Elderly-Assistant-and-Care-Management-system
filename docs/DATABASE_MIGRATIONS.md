@@ -14,6 +14,7 @@ All PostgreSQL migrations live in `database/migrations/` and are written to be *
 7. `database/migrations/006_reports_history.sql` — **Stage G** `report_exports` table plus analytics date-range/status performance indexes. *(Rollback: `006_reports_history.rollback.sql`)*
 
 8. `database/migrations/007_performance_indexes.sql` — Additive indexes for hot API lookups (family access checks, notification de-duplication, per-medication last record, caregiver/elderly trip and task lists). No table, column or data changes. *(Rollback: `007_performance_indexes.rollback.sql`)*
+9. `database/migrations/008_profile_pictures.sql` — Adds nullable `users.avatar_path` (private Storage object path only). Also create the **private** Storage bucket `avatars` (Storage → New bucket, Public OFF, no policies needed: only the backend service role reads/writes it). Run this **before** deploying the profile-picture code, otherwise every user query fails on the missing column. *(Rollback: `008_profile_pictures.rollback.sql`)*
 
 ## How to Apply (After Approval)
 1. Take a Supabase database backup (see `docs/BACKUP_AND_RESTORATION.md`).

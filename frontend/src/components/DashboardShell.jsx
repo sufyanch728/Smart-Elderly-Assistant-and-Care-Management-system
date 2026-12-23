@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BrandLogo } from './BrandLogo.jsx';
 import { Icon } from './Icons.jsx';
-import { RoleBadge, getInitials, ROLE_META } from './DashboardShared.jsx';
+import { RoleBadge, ROLE_META } from './DashboardShared.jsx';
+import { Avatar } from './Avatar.jsx';
 import { timeAgo } from '../ui.jsx';
 
 const SIDEBAR_STORAGE_KEY = 'sec_sidebar_collapsed';
@@ -168,9 +169,7 @@ export function DashboardShell({
       <div className={`border-t border-white/10 p-3 shrink-0 ${isCompact ? 'flex flex-col items-center gap-2' : 'space-y-2.5'}`}>
         {!isCompact && (
           <div className="flex items-center gap-3 rounded-xl bg-white/8 px-3 py-2.5">
-            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-mint text-brand-forest text-sm font-extrabold">
-              {getInitials(user.name)}
-            </span>
+            <Avatar name={user.name} src={user.avatar_url} alt="" className="h-9 w-9 rounded-full bg-brand-mint text-brand-forest text-sm" />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-bold text-white truncate">{user.name}</p>
               <p className="text-xs text-brand-mint/80 truncate">{ROLE_META[user.role]?.label || user.role}</p>
@@ -194,7 +193,7 @@ export function DashboardShell({
   );
 
   return (
-    <div className="min-h-screen bg-brand-canvas lg:flex">
+    <div className="min-h-screen overflow-x-clip bg-brand-canvas lg:flex">
       {/* Desktop collapsible sidebar */}
       <aside
         className={`hidden lg:flex lg:flex-col shrink-0 bg-brand-forest text-white sticky top-0 h-screen transition-[width] duration-200 border-r border-brand-forest ${
@@ -220,7 +219,7 @@ export function DashboardShell({
       {/* Main area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top bar */}
-        <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur border-b border-brand-border px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
+        <header className="sticky top-0 z-30 min-h-[4rem] py-2 bg-white/95 backdrop-blur border-b border-brand-border px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             {/* Mobile menu button */}
             <button
@@ -348,9 +347,7 @@ export function DashboardShell({
                 aria-label="Open profile menu"
                 className="inline-flex items-center gap-2 rounded-xl border border-brand-border bg-white pl-1.5 pr-2.5 py-1 hover:bg-brand-canvas transition-colors"
               >
-                <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-brand-forest text-white text-xs font-extrabold">
-                  {getInitials(user.name)}
-                </span>
+                <Avatar name={user.name} src={user.avatar_url} alt="" className="h-8 w-8 rounded-lg bg-brand-forest text-white text-xs" />
                 <span className="hidden sm:block text-left min-w-0 max-w-[130px]">
                   <span className="block text-sm font-bold text-brand-forest truncate leading-tight">
                     {user.name}
@@ -365,8 +362,13 @@ export function DashboardShell({
               {profileOpen && (
                 <div className="absolute right-0 mt-2 w-60 rounded-2xl border border-brand-border bg-white shadow-elevated overflow-hidden z-40">
                   <div className="px-4 py-3 border-b border-brand-border bg-brand-canvas/50">
-                    <p className="font-bold text-sm text-brand-forest truncate">{user.name}</p>
-                    <p className="text-xs text-brand-muted truncate">{user.email}</p>
+                    <div className="flex items-center gap-3">
+                      <Avatar name={user.name} src={user.avatar_url} alt="" className="h-11 w-11 rounded-full bg-brand-forest text-white text-sm" />
+                      <div className="min-w-0">
+                        <p className="font-bold text-sm text-brand-forest truncate">{user.name}</p>
+                        <p className="text-xs text-brand-muted truncate">{user.email}</p>
+                      </div>
+                    </div>
                     <div className="mt-2">
                       <RoleBadge role={user.role} />
                     </div>
@@ -385,7 +387,7 @@ export function DashboardShell({
                         onClick={() => navigate('profile')}
                         className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-brand-forest hover:bg-brand-canvas"
                       >
-                        <Icon name="user" className="w-4 h-4 text-brand-muted" /> Profile &amp; Contacts
+                        <Icon name="user" className="w-4 h-4 text-brand-muted" /> {user.role === 'caregiver' ? 'My Profile' : 'Profile & Contacts'}
                       </button>
                     )}
                     <button

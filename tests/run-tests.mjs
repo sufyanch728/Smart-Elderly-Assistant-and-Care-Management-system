@@ -118,6 +118,8 @@ try {
   const rep = await run('analytics-reports-test.mjs');
   console.log('\n=== Coordinator dashboard, creation & RBAC tests ===');
   const crd = await run('coordinator-test.mjs');
+  console.log('\n=== Profile picture tests ===');
+  const av = await run('avatar-test.mjs', { TEST_SQLITE_PATH: dbFile });
   console.log('\n=== Password reset (legacy Resend email) tests ===');
   const pr = await run('password-reset-test.mjs', {
     API_BASE: resetBase,
@@ -135,7 +137,7 @@ try {
     TEST_SQLITE_PATH: localAuthDbFile,
     TEST_SERVER_LOG: localAuthLogFile,
   });
-  code = a || s || m || cmp || emg || rep || crd || pr || sa || am;
+  code = a || s || m || cmp || emg || rep || crd || av || pr || sa || am;
   console.log(`\nOverall: ${code ? 'FAILED' : 'ALL PASSED'}`);
 } catch (e) { console.error(e.message); }
 finally {
@@ -150,6 +152,9 @@ finally {
     emailLogFile, otpLogFile, resetServerLogFile, localAuthLogFile,
   ]) {
     try { fs.rmSync(f, { force: true }); } catch {}
+  }
+  for (const d of [dbFile, resetDbFile, localAuthDbFile]) {
+    try { fs.rmSync(`${d}-avatars`, { recursive: true, force: true }); } catch {}
   }
 }
 process.exit(code);

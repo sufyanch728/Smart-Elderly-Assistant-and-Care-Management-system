@@ -13,6 +13,7 @@ import { csrfGuard } from './shared.js';
 import { logger } from './logger.js';
 import { getEmailServiceStatus } from './notificationService.js';
 import auth from './modules/auth.js';
+import avatars from './modules/avatars.js';
 import profiles from './modules/profiles.js';
 import requests from './modules/requests.js';
 import tasks from './modules/tasks.js';
@@ -112,6 +113,7 @@ app.get('/api/health/ready', async (req, res) => {
 });
 
 app.use('/api/auth', auth);
+app.use('/api', avatars);
 app.use('/api', profiles);
 app.use('/api', requests);
 app.use('/api', tasks);

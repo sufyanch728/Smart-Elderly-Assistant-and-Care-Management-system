@@ -93,7 +93,104 @@
 }
 
 .badge {
-  @apply inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-semibold;
+  @apply inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-semibold max-w-full;
+}
+
+/* ---------- Container-query zoom & narrow-card responsiveness ----------
+   Keeps approved 100% desktop layouts intact while eliminating clipping/overlap
+   at high/low browser zoom (67%–200%) and across sidebar states. */
+.kpi-card {
+  container-type: inline-size;
+}
+.kpi-card-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "label icon"
+    "value icon";
+  column-gap: 0.75rem;
+  align-items: start;
+}
+.kpi-card-label { grid-area: label; min-width: 0; overflow-wrap: break-word; }
+.kpi-card-value { grid-area: value; min-width: 0; }
+.kpi-card-icon  { grid-area: icon; align-self: start; }
+
+@container (max-width: 185px) {
+  .kpi-card-head {
+    grid-template-areas:
+      "label label"
+      "value icon";
+    row-gap: 0.5rem;
+    align-items: center;
+  }
+  .kpi-card-value {
+    margin-top: 0 !important;
+  }
+  .kpi-card-icon {
+    align-self: center;
+    height: 2.25rem;
+    width: 2.25rem;
+  }
+}
+
+.donut-container {
+  container-type: inline-size;
+}
+.donut-layout {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 1.5rem;
+}
+.donut-svg-wrap {
+  width: 148px;
+  height: 148px;
+  flex-shrink: 0;
+}
+.donut-legend {
+  flex: 1 1 0%;
+  min-width: 0;
+  width: 100%;
+}
+
+/* Standard 3-column desktop card (~300–359px inner width): keep approved
+   side-by-side layout while giving the right-hand percentage legend breathing room. */
+@container (min-width: 280px) and (max-width: 359px) {
+  .donut-layout {
+    gap: 1rem;
+  }
+  .donut-svg-wrap {
+    width: 120px;
+    height: 120px;
+  }
+}
+
+/* High zoom / narrow card (< 280px inner width): stack cleanly with zero clipping. */
+@container (max-width: 279px) {
+  .donut-layout {
+    flex-direction: column;
+    gap: 1.25rem;
+  }
+  .donut-svg-wrap {
+    width: 140px;
+    height: 140px;
+  }
+}
+
+.hbar-container {
+  container-type: inline-size;
+}
+.hbar-row {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 8.5rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem;
+}
+@container (max-width: 259px) {
+  .hbar-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.35rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

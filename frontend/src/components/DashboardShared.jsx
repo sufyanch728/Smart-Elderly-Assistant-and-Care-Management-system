@@ -138,32 +138,30 @@ export function KpiCard({ icon, label, value, subtext, tone = 'teal', onClick, a
     <Tag
       type={onClick ? 'button' : undefined}
       onClick={onClick}
-      className={`group rounded-2xl border bg-white p-4 sm:p-5 shadow-card text-left w-full transition-colors duration-150 ${t.ring} ${
+      className={`kpi-card group rounded-2xl border bg-white p-4 sm:p-5 shadow-card text-left w-full min-w-0 flex flex-col justify-between transition-colors duration-150 ${t.ring} ${
         onClick ? 'hover:border-primary hover:bg-brand-canvas/40 cursor-pointer' : ''
       }`}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-brand-muted leading-snug">{label}</p>
-          <p className={`text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight mt-1.5 ${t.value}`}>
-            {value ?? '—'}
-          </p>
-        </div>
+      <div className="kpi-card-head">
+        <p className="kpi-card-label text-sm font-semibold text-brand-muted leading-snug">{label}</p>
+        <p className={`kpi-card-value text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight mt-1.5 ${t.value}`}>
+          {value ?? '—'}
+        </p>
         {icon && (
-          <span className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${t.iconBg}`}>
+          <span className={`kpi-card-icon inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${t.iconBg}`}>
             <Icon name={icon} className="w-5 h-5" />
           </span>
         )}
       </div>
       {(subtext || isAlert) && (
-        <div className="mt-2.5 flex items-center justify-between gap-2 text-xs sm:text-sm">
-          <span className={isAlert ? 'font-bold text-red-800' : 'text-brand-muted'}>
+        <div className="mt-2.5 flex items-center justify-between gap-2 text-xs sm:text-sm min-w-0">
+          <span className={`min-w-0 break-words ${isAlert ? 'font-bold text-red-800' : 'text-brand-muted'}`}>
             {isAlert ? 'Needs immediate attention' : subtext}
           </span>
           {onClick && (
             <Icon
               name="arrowRight"
-              className="w-4 h-4 text-brand-muted group-hover:text-primary group-hover:translate-x-0.5 transition-transform"
+              className="w-4 h-4 shrink-0 text-brand-muted group-hover:text-primary group-hover:translate-x-0.5 transition-transform"
             />
           )}
         </div>
@@ -174,10 +172,10 @@ export function KpiCard({ icon, label, value, subtext, tone = 'teal', onClick, a
 
 export function SectionCard({ title, subtitle, icon, action, className = '', bodyClassName = '', children }) {
   return (
-    <section className={`rounded-2xl border border-brand-border bg-white shadow-card flex flex-col ${className}`}>
+    <section className={`rounded-2xl border border-brand-border bg-white shadow-card flex flex-col min-w-0 ${className}`}>
       {(title || action) && (
-        <header className="flex items-start justify-between gap-3 px-5 py-4 border-b border-brand-border/70">
-          <div className="flex items-start gap-2.5 min-w-0">
+        <header className="flex flex-wrap items-start justify-between gap-3 px-5 py-4 border-b border-brand-border/70">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
             {icon && (
               <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-canvas text-brand-teal">
                 <Icon name={icon} className="w-4 h-4" />
@@ -339,18 +337,18 @@ function Tooltip({ children }) {
 export function HBarChart({ data = [], unit = 'items', barColor = 'bg-primary', showTable = true }) {
   const max = Math.max(1, ...data.map((d) => Number(d.value) || 0));
   return (
-    <div>
+    <div className="hbar-container min-w-0">
       <ul className="space-y-3">
         {data.map((d) => {
           const val = Number(d.value) || 0;
           const pct = val ? Math.max(3, (val / max) * 100) : 0;
           return (
-            <li key={d.label} className="grid grid-cols-[minmax(6rem,8.5rem)_1fr] items-center gap-3">
-              <span className="text-sm font-semibold text-brand-forest truncate" title={d.label}>
+            <li key={d.label} className="hbar-row">
+              <span className="text-sm font-semibold text-brand-forest truncate min-w-0" title={d.label}>
                 {d.label}
               </span>
-              <div className="flex items-center gap-2.5">
-                <div className="relative flex-1 h-5 bg-brand-canvas rounded-md border border-brand-border/60">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="relative flex-1 min-w-0 h-5 bg-brand-canvas rounded-md border border-brand-border/60">
                   <div
                     tabIndex={0}
                     aria-label={`${d.label}: ${val} ${unit}`}
@@ -360,7 +358,7 @@ export function HBarChart({ data = [], unit = 'items', barColor = 'bg-primary', 
                     <Tooltip>{d.label}: {val} {unit}</Tooltip>
                   </div>
                 </div>
-                <span className="w-9 text-right text-sm font-extrabold tabular-nums text-brand-forest">
+                <span className="min-w-[1.75rem] shrink-0 text-right text-sm font-extrabold tabular-nums text-brand-forest">
                   {val}
                 </span>
               </div>
@@ -391,7 +389,7 @@ export function ColumnChart({ data = [], unit = 'registrations', summaryText }) 
   return (
     <div>
       <div className="flex items-stretch gap-2.5">
-        <div className="flex flex-col justify-between text-xs font-semibold text-brand-muted tabular-nums py-0.5 w-6 text-right">
+        <div className="flex flex-col justify-between text-xs font-semibold text-brand-muted tabular-nums py-0.5 min-w-[1.5rem] shrink-0 text-right">
           <span>{max}</span>
           <span>0</span>
         </div>
@@ -415,9 +413,9 @@ export function ColumnChart({ data = [], unit = 'registrations', summaryText }) 
               );
             })}
           </div>
-          <div className="flex justify-between text-xs font-medium text-brand-muted mt-2">
-            <span>{lab(data[0].date)}</span>
-            <span>{lab(data[data.length - 1].date)}</span>
+          <div className="flex justify-between gap-2 text-xs font-medium text-brand-muted mt-2">
+            <span className="truncate">{lab(data[0].date)}</span>
+            <span className="truncate text-right">{lab(data[data.length - 1].date)}</span>
           </div>
         </div>
       </div>
@@ -438,67 +436,69 @@ export function DonutChart({ segments = [], totalLabel = 'Total' }) {
   let offset = 0;
 
   return (
-    <div className="flex flex-col sm:flex-row items-center gap-6">
-      <div className="relative shrink-0" style={{ width: size, height: size }}>
-        <svg viewBox={`0 0 ${size} ${size}`} className="-rotate-90 w-full h-full" aria-hidden="true">
-          <circle
-            cx={size / 2}
-            cy={size / 2}
-            r={radius}
-            fill="none"
-            stroke="#e9f0ed"
-            strokeWidth={stroke}
-          />
-          {total > 0 &&
-            segments.map((seg) => {
-              const val = Number(seg.value) || 0;
-              if (!val) return null;
-              const dash = (val / total) * circ;
-              const el = (
-                <circle
-                  key={seg.label}
-                  cx={size / 2}
-                  cy={size / 2}
-                  r={radius}
-                  fill="none"
-                  stroke={seg.color}
-                  strokeWidth={stroke}
-                  strokeDasharray={`${dash} ${circ - dash}`}
-                  strokeDashoffset={-offset}
-                  strokeLinecap="butt"
-                />
-              );
-              offset += dash;
-              return el;
-            })}
-        </svg>
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
-          <span className="text-2xl font-extrabold tabular-nums text-brand-forest leading-none">{total}</span>
-          <span className="text-xs font-semibold text-brand-muted mt-1">{totalLabel}</span>
+    <div className="donut-container min-w-0">
+      <div className="donut-layout">
+        <div className="donut-svg-wrap relative">
+          <svg viewBox={`0 0 ${size} ${size}`} className="-rotate-90 w-full h-full" aria-hidden="true">
+            <circle
+              cx={size / 2}
+              cy={size / 2}
+              r={radius}
+              fill="none"
+              stroke="#e9f0ed"
+              strokeWidth={stroke}
+            />
+            {total > 0 &&
+              segments.map((seg) => {
+                const val = Number(seg.value) || 0;
+                if (!val) return null;
+                const dash = (val / total) * circ;
+                const el = (
+                  <circle
+                    key={seg.label}
+                    cx={size / 2}
+                    cy={size / 2}
+                    r={radius}
+                    fill="none"
+                    stroke={seg.color}
+                    strokeWidth={stroke}
+                    strokeDasharray={`${dash} ${circ - dash}`}
+                    strokeDashoffset={-offset}
+                    strokeLinecap="butt"
+                  />
+                );
+                offset += dash;
+                return el;
+              })}
+          </svg>
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+            <span className="text-2xl font-extrabold tabular-nums text-brand-forest leading-none">{total}</span>
+            <span className="text-xs font-semibold text-brand-muted mt-1">{totalLabel}</span>
+          </div>
         </div>
-      </div>
 
-      <ul className="flex-1 w-full space-y-2.5">
-        {segments.map((seg) => {
-          const val = Number(seg.value) || 0;
-          const pct = total ? Math.round((val / total) * 100) : 0;
-          return (
-            <li key={seg.label} className="flex items-center justify-between gap-3 text-sm">
-              <span className="flex items-center gap-2.5 min-w-0">
-                <span
-                  className="h-3 w-3 rounded-sm shrink-0"
-                  style={{ backgroundColor: seg.color }}
-                  aria-hidden="true"
-                />
-                <span className="font-semibold text-brand-forest truncate">{seg.label}</span>
-              </span>
-              <span className="tabular-nums font-bold text-brand-forest whitespace-nowrap">
-                {val} <span className="font-medium text-brand-muted">({pct}%)</span>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+        <ul className="donut-legend space-y-2.5">
+          {segments.map((seg) => {
+            const val = Number(seg.value) || 0;
+            const pct = total ? Math.round((val / total) * 100) : 0;
+            return (
+              <li key={seg.label} className="flex items-center justify-between gap-2 text-sm min-w-0">
+                <span className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="h-3 w-3 rounded-sm shrink-0"
+                    style={{ backgroundColor: seg.color }}
+                    aria-hidden="true"
+                  />
+                  <span className="font-semibold text-brand-forest truncate">{seg.label}</span>
+                </span>
+                <span className="tabular-nums font-bold text-brand-forest whitespace-nowrap shrink-0">
+                  {val} <span className="font-medium text-brand-muted">({pct}%)</span>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
     </div>
   );
 }

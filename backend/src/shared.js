@@ -1,10 +1,16 @@
+import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { all, allIn, get, insert, one, update } from './db.js';
 import { config } from './config.js';
 
 export const SECRET = config.jwtSecret;
 export const wrap = fn => (req,res,next) => Promise.resolve(fn(req,res,next)).catch(next);
-export const publicUser = u => u && ({ id:u.id,name:u.name,email:u.email,phone:u.phone,role:u.role,status:u.status,created_at:u.created_at });
+export function avatarFields(u){
+  if(!u||!u.avatar_path) return { avatar_url:null, avatar_version:null };
+  const v=crypto.createHash('sha256').update(String(u.avatar_path)).digest('hex').slice(0,12);
+  return { avatar_url:`/api/users/${u.id}/avatar?v=${v}`, avatar_version:v };
+}
+export const publicUser = u => u && ({ id:u.id,name:u.name,email:u.email,phone:u.phone,role:u.role,status:u.status,created_at:u.created_at,...avatarFields(u) });
 export const ALL_ROLES = ['elderly','family','caregiver','coordinator','admin'];
 export const STAFF = ['coordinator','admin'];
 export const isStaff = user => STAFF.includes(user?.role);

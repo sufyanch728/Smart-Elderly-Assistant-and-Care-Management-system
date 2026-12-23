@@ -5,7 +5,7 @@
 
 create extension if not exists pgcrypto;
 
-create table if not exists users (id text primary key, name text not null,email text unique not null,phone text,password_hash text not null,role text not null check(role in ('elderly','family','caregiver','coordinator','admin')),status text not null default 'active',reset_token text,token_version text not null default '0', created_at text, updated_at text);
+create table if not exists users (id text primary key, name text not null,email text unique not null,phone text,password_hash text not null,role text not null check(role in ('elderly','family','caregiver','coordinator','admin')),status text not null default 'active',reset_token text,token_version text not null default '0',avatar_path text, created_at text, updated_at text);
 create table if not exists elderly_profiles (id text primary key, user_id text references users(id),date_of_birth text,address text,assistance_requirements text,emergency_notes text,blood_group text, created_at text, updated_at text);
 create table if not exists family_members (id text primary key, elderly_id text references elderly_profiles(id),user_id text references users(id),name text,relationship text,phone text,email text,is_emergency_contact text,priority text, created_at text, updated_at text);
 create table if not exists caregivers (id text primary key, user_id text references users(id),specialization text,availability text,status text, created_at text, updated_at text);
