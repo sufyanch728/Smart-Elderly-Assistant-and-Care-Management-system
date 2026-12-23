@@ -1,14 +1,15 @@
 import { Router } from 'express';
-import { all,get,insert,one,remove,update } from '../db.js';
-import { auth,canAccessElderly,canManageElderly,elderlyContext,isStaff,pick,requireFields,roles,scopeRows,wrap,audit,publicUser } from '../shared.js';
+import { all,allIn,get,insert,mapByIds,one,remove,update } from '../db.js';
+import { auth,canAccessElderly,canManageElderly,elderlyContext,isStaff,pick,requireFields,roles,scopedAll,wrap,audit,publicUser } from '../shared.js';
 const r=Router(); r.use(auth);
 const PROFILE_FIELDS=['date_of_birth','address','assistance_requirements','emergency_notes','blood_group'];
 const CONTACT_FIELDS=['name','relationship','phone','email','is_emergency_contact','priority'];
 async function enrich(p){ const u=await get('users',p.user_id); return {...p,user:publicUser(u),name:u?.name,email:u?.email,phone:u?.phone}; }
 r.get('/profiles',wrap(async(req,res)=>{
   const ids=await elderlyContext(req.user);
-  const profiles=(await all('elderly_profiles')).filter(p=>!ids||ids.includes(p.id));
-  res.json({profiles:await Promise.all(profiles.map(enrich))});
+  const profiles=ids?await allIn('elderly_profiles','id',ids):await all('elderly_profiles');
+  const users=await mapByIds('users',profiles.map(p=>p.user_id));
+  res.json({profiles:profiles.map(p=>{ const u=users.get(p.user_id); return {...p,user:publicUser(u),name:u?.name,email:u?.email,phone:u?.phone}; })});
 }));
 r.get('/profiles/:id',wrap(async(req,res)=>{ if(!await canAccessElderly(req.user,req.params.id)) return res.status(403).json({error:'Not allowed to view this profile'}); const p=await get('elderly_profiles',req.params.id); if(!p)return res.status(404).json({error:'Profile not found'}); res.json({profile:await enrich(p)}); }));
 // Staff may create a profile for any elderly-role user; an elderly user only for themselves.
@@ -22,28 +23,37 @@ r.post('/profiles',roles('admin','coordinator','elderly'),wrap(async(req,res)=>{
 r.put('/profiles/:id',wrap(async(req,res)=>{ if(!await canManageElderly(req.user,req.params.id))return res.status(403).json({error:'Not allowed'}); if(!await get('elderly_profiles',req.params.id))return res.status(404).json({error:'Profile not found'}); const p=await update('elderly_profiles',req.params.id,pick(req.body,PROFILE_FIELDS)); await audit(req.user.id,'update','elderly_profiles',p.id,'Elderly profile updated'); res.json({profile:await enrich(p)}); }));
 
 // Contacts. A contact with user_id links a family account to the elderly profile and grants that
-// account access, so only the elderly person themselves or staff may set user_id, and the linked
-// account must be a family-role user. elderly_id can never be changed after creation.
+// account access, so only the elderly person themselves or staff may set user_id or link_email,
+// and the linked account must be a family-role user. elderly_id can never be changed after creation.
 async function linkCheck(req,elderlyId){
-  if(req.body.user_id===undefined) return null;
-  if(req.body.user_id===''||req.body.user_id===null) return { user_id:null };
+  const hasUserId=req.body.user_id!==undefined;
+  const hasLinkEmail=req.body.link_email!==undefined&&String(req.body.link_email||'').trim()!=='';
+  if(!hasUserId&&!hasLinkEmail) return null;
+  if(hasUserId&&(req.body.user_id===''||req.body.user_id===null)&&!hasLinkEmail) return { user_id:null };
   const ownElderly=req.user.role==='elderly'&&(await elderlyContext(req.user)).includes(elderlyId);
   if(!isStaff(req.user)&&!ownElderly) return { error:'Only the elderly person or a coordinator/admin can link a family account' };
-  const u=await get('users',String(req.body.user_id)); if(!u||u.role!=='family') return { error:'Linked account must be an existing family user' };
+  let u=null;
+  if(hasUserId&&req.body.user_id){
+    u=await get('users',String(req.body.user_id));
+  } else if(hasLinkEmail){
+    const targetEmail=String(req.body.link_email).trim().toLowerCase();
+    u=(await all('users',{role:'family'})).find(x=>String(x.email||'').trim().toLowerCase()===targetEmail)||null;
+  }
+  if(!u||u.role!=='family') return { error:'Linked account must be an existing family user', status:400 };
   return { user_id:u.id };
 }
-r.get('/contacts',wrap(async(req,res)=>{ let rows=await scopeRows(req.user,await all('family_members')); if(req.query.elderly_id)rows=rows.filter(x=>x.elderly_id===req.query.elderly_id); rows.sort((a,b)=>Number(a.priority||99)-Number(b.priority||99)); res.json({contacts:rows}); }));
+r.get('/contacts',wrap(async(req,res)=>{ let rows=await scopedAll(req.user,'family_members'); if(req.query.elderly_id)rows=rows.filter(x=>x.elderly_id===req.query.elderly_id); rows.sort((a,b)=>Number(a.priority||99)-Number(b.priority||99)); res.json({contacts:rows}); }));
 r.post('/contacts',wrap(async(req,res)=>{
   const err=requireFields(req.body,['elderly_id','name','relationship','phone']); if(err)return res.status(400).json({error:err});
   if(!await canManageElderly(req.user,req.body.elderly_id))return res.status(403).json({error:'Not allowed'});
-  const link=await linkCheck(req,req.body.elderly_id); if(link?.error) return res.status(403).json({error:link.error});
+  const link=await linkCheck(req,req.body.elderly_id); if(link?.error) return res.status(link.status||403).json({error:link.error});
   const c=await insert('family_members',{is_emergency_contact:'true',priority:'1',...pick(req.body,CONTACT_FIELDS),elderly_id:req.body.elderly_id,...(link||{})});
   await audit(req.user.id,'create','family_members',c.id,'Emergency/family contact added'); res.status(201).json({contact:c});
 }));
 r.put('/contacts/:id',wrap(async(req,res)=>{
   const old=await get('family_members',req.params.id); if(!old)return res.status(404).json({error:'Contact not found'});
   if(!await canManageElderly(req.user,old.elderly_id))return res.status(403).json({error:'Not allowed'});
-  const link=await linkCheck(req,old.elderly_id); if(link?.error) return res.status(403).json({error:link.error});
+  const link=await linkCheck(req,old.elderly_id); if(link?.error) return res.status(link.status||403).json({error:link.error});
   const c=await update('family_members',old.id,{...pick(req.body,CONTACT_FIELDS),...(link||{})});
   await audit(req.user.id,'update','family_members',c.id,'Contact updated'); res.json({contact:c});
 }));
@@ -51,7 +61,8 @@ r.delete('/contacts/:id',wrap(async(req,res)=>{ const old=await get('family_memb
 
 // Caregiver directory: staff see contact details; other roles see only name and specialization.
 r.get('/caregivers',wrap(async(req,res)=>{
-  const out=[]; for(const c of await all('caregivers')){ const u=await get('users',c.user_id);
+  const cgs=await all('caregivers'); const users=await mapByIds('users',cgs.map(c=>c.user_id));
+  const out=[]; for(const c of cgs){ const u=users.get(c.user_id);
     out.push(isStaff(req.user)||c.user_id===req.user.id ? {...c,user:publicUser(u),name:u?.name,email:u?.email,phone:u?.phone} : {id:c.id,name:u?.name,specialization:c.specialization,availability:c.availability,status:c.status}); }
   res.json({caregivers:out});
 }));

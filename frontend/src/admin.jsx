@@ -3,9 +3,23 @@
 import React, { useEffect, useState } from 'react';
 import { api, post, patch } from './api.js';
 import { Badge, Field, useData, Skeleton, SkeletonRows, ErrorState, Modal, ConfirmDialog, useToast, Pagination, fmtDate, fmtDateTime, timeAgo } from './ui.jsx';
+import { Icon } from './components/Icons.jsx';
+import {
+  ActiveEmergencyBanner,
+  ColumnChart,
+  DonutChart,
+  EmptyState,
+  GreetingBanner,
+  HBarChart,
+  KpiCard,
+  SectionCard,
+  TextActionLink,
+  greetingForHour,
+} from './components/DashboardShared.jsx';
 
 const ROLES=['admin','coordinator','caregiver','family','elderly'];
 const ROLE_LABEL={admin:'Admin',coordinator:'Coordinator',caregiver:'Caregiver',family:'Family',elderly:'Elderly'};
+const ROLE_COLORS={admin:'#18332f',coordinator:'#e6a229',caregiver:'#087f68',family:'#0284c7',elderly:'#5fa897'};
 const STATUS_LABEL={active:'Active',inactive:'Suspended',pending_approval:'Pending approval'};
 const ACTION_LABEL={login:'Logged in',logout:'Logged out',register:'Registered',admin_bootstrap:'Created first admin',user_create:'Created user',user_update:'Edited user',role_change:'Changed role',account_activate:'Activated account',account_suspend:'Suspended account',authorization_denied:'Access denied',issue_reset_code:'Issued reset code',reset_password:'Reset password',settings_change:'Changed settings',user_management:'Updated user'};
 const actionLabel=a=>ACTION_LABEL[a]||String(a||'').replaceAll('_',' ');
@@ -13,78 +27,251 @@ function detailsText(d){ try{ const o=JSON.parse(d); if(o&&typeof o==='object') 
 const RoleBadge=({role})=><span className="badge bg-primarylight text-primarydark">{ROLE_LABEL[role]||role}</span>;
 const StatusBadge=({status})=><span className={`badge ${status==='active'?'bg-green-100 text-green-800':status==='inactive'?'bg-slate-200 text-slate-800':'bg-amber-100 text-amber-900'}`}>{status==='active'?'● ':status==='inactive'?'■ ':'◆ '}{STATUS_LABEL[status]||status}</span>;
 
-// ---------- Charts (single series, one hue; values in text colour; hover/focus tooltip; table view) ----------
-function ChartTable({rows,cols}){ return <details className="mt-3"><summary className="cursor-pointer font-bold text-primary">View as table</summary>
-  <table className="w-full text-left mt-2"><thead><tr className="border-b">{cols.map(c=><th key={c} className="py-1">{c}</th>)}</tr></thead>
-  <tbody>{rows.map((r,i)=><tr key={i} className="border-b last:border-0">{r.map((c,j)=><td key={j} className="py-1">{c}</td>)}</tr>)}</tbody></table></details>; }
-function Tip({children}){ return <span role="tooltip" className="pointer-events-none absolute z-20 -top-9 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-3 py-1 text-sm font-bold text-white opacity-0 group-hover:opacity-100 group-focus:opacity-100 transition">{children}</span>; }
-function HBarChart({data,unit}){
-  const max=Math.max(1,...data.map(d=>d.value));
-  return <div><ul className="space-y-3">{data.map(d=><li key={d.label} className="grid grid-cols-[7.5rem_1fr] items-center gap-3">
-    <span className="font-semibold text-slate-700 truncate">{d.label}</span>
-    <div className="flex items-center gap-2"><div className="relative flex-1 h-6 bg-slate-100 rounded-r-[4px]">
-      <div tabIndex={0} aria-label={`${d.label}: ${d.value} ${unit}`} className="group absolute inset-y-0 left-0 rounded-r-[4px] bg-primary outline-none focus:ring-2 focus:ring-primary/40" style={{width:`${d.value?Math.max(2,d.value/max*100):0}%`}}><Tip>{d.label}: {d.value} {unit}</Tip></div></div>
-      <span className="w-10 text-right font-black tabular-nums text-slate-800">{d.value}</span></div></li>)}</ul>
-    <ChartTable cols={['Category',`Count (${unit})`]} rows={data.map(d=>[d.label,d.value])}/></div>;
-}
-function ColumnChart({data}){
-  const max=Math.max(1,...data.map(d=>d.count)); const total=data.reduce((s,d)=>s+d.count,0);
-  const lab=d=>new Date(d+'T00:00:00Z').toLocaleDateString(undefined,{month:'short',day:'numeric',timeZone:'UTC'});
-  return <div><div className="flex items-stretch gap-2"><div className="flex flex-col justify-between text-xs text-slate-500 tabular-nums py-0.5"><span>{max}</span><span>0</span></div>
-    <div className="flex-1"><div className="flex items-end gap-[2px] h-40 border-b border-slate-300">{data.map(d=><div key={d.date} className="relative flex-1 h-full flex items-end">
-      <div tabIndex={0} aria-label={`${lab(d.date)}: ${d.count} registrations`} className="group relative w-full rounded-t-[4px] bg-primary outline-none focus:ring-2 focus:ring-primary/40" style={{height:`${d.count/max*100}%`,minHeight:d.count?4:0}}><Tip>{lab(d.date)}: {d.count}</Tip></div></div>)}</div>
-    <div className="flex justify-between text-xs text-slate-500 mt-1"><span>{lab(data[0].date)}</span><span>{lab(data[data.length-1].date)}</span></div></div></div>
-    <p className="text-sm text-slate-500 mt-2">{total} registration{total===1?'':'s'} in the last 14 days</p>
-    <ChartTable cols={['Date','Registrations']} rows={data.map(d=>[lab(d.date),d.count])}/></div>;
-}
-
 // ---------- Admin dashboard ----------
-function Kpi({icon,label,value,tone,onClick}){
-  const alert=tone==='danger'&&value>0;
-  const C=onClick?'button':'div';
-  return <C onClick={onClick} className={`card text-left w-full ${onClick?'hover:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40':''} ${alert?'border-danger/40 bg-red-50':''}`}>
-    <div className="text-2xl" aria-hidden="true">{icon}</div><div className={`text-3xl font-black mt-1 tabular-nums ${alert?'text-red-800':''}`}>{value}</div>
-    <div className="text-slate-600 font-semibold">{label}{alert&&<span className="block text-sm text-red-800">Needs attention</span>}</div></C>;
-}
 export function AdminDashboard({user,go}){
   const {data,error,reload}=useData('/api/reports/admin-dashboard');
+  const caregivers=useData('/api/caregivers');
+  const health=useData('/api/health');
+  const setup=useData('/api/auth/setup-status');
+  const complaints=useData('/api/complaints/analytics');
   const d=data?.dashboard;
-  if(error) return <div className="space-y-5"><h2 className="text-3xl font-black">Admin dashboard</h2><ErrorState error={error} onRetry={reload}/></div>;
-  if(!d) return <div className="space-y-5" aria-busy="true"><h2 className="text-3xl font-black">Admin dashboard</h2>
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">{[...Array(8)].map((_,i)=><Skeleton key={i} className="h-32"/>)}</div>
+  const ca=complaints.data?.analytics;
+
+  function refreshAll(){ reload(); caregivers.reload(); health.reload(); setup.reload(); complaints.reload(); }
+
+  if(error) return <div className="space-y-5"><h2 className="text-2xl font-extrabold text-brand-forest">Administrator Dashboard</h2><ErrorState error={error} onRetry={refreshAll}/></div>;
+  if(!d) return <div className="space-y-5" aria-busy="true">
+    <Skeleton className="h-28"/>
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">{[...Array(4)].map((_,i)=><Skeleton key={i} className="h-28"/>)}</div>
     <div className="grid lg:grid-cols-2 gap-5"><Skeleton className="h-72"/><Skeleton className="h-72"/></div></div>;
-  return <div className="space-y-5">
-    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3"><div><h2 className="text-3xl font-black">Admin dashboard</h2>
-      <p className="text-slate-500">Welcome, {user.name}. Live figures · updated {fmtDateTime(d.generated_at)}</p></div>
-      <button className="btn-light btn-small" onClick={reload}>↻ Refresh</button></div>
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-      <Kpi icon="👥" label="Registered users" value={d.users.total} onClick={()=>go('users')}/>
-      <Kpi icon="🧓" label="Elderly profiles" value={d.elderly_profiles}/>
-      <Kpi icon="🩺" label="Caregivers" value={d.caregivers.total}/>
-      <Kpi icon="👪" label="Family members" value={d.users.by_role.family}/>
-      <Kpi icon="🗂️" label="Coordinators" value={d.users.by_role.coordinator}/>
-      <Kpi icon="📥" label="Pending requests" value={d.requests.pending} onClick={()=>go('requests')}/>
-      <Kpi icon="🔄" label="Active requests" value={d.requests.active} onClick={()=>go('requests')}/>
-      <Kpi icon="🚨" label="Active emergencies" value={d.emergencies.active} tone="danger" onClick={()=>go('emergency')}/>
+
+  const cgList=caregivers.data?.caregivers||[];
+  const cgAvail={
+    available:cgList.filter(c=>c.status==='approved'&&c.availability==='available').length,
+    busy:cgList.filter(c=>c.status==='approved'&&c.availability==='busy').length,
+    offline:cgList.filter(c=>c.status==='approved'&&c.availability==='offline').length,
+  };
+  const h=health.data;
+  const hOk=h?.status==='ok'&&h?.database_connected;
+  const deniedCount=(d.recent_activity||[]).filter(a=>a.action==='authorization_denied').length;
+
+  return <div className="space-y-6">
+    <GreetingBanner
+      role="admin"
+      title={`${greetingForHour()}, ${user.name}`}
+      meta={`Live figures · updated ${fmtDateTime(d.generated_at)}`}
+      subtitle="System-wide overview of user accounts, role distribution, caregiver readiness, requests, audit activity, and platform health."
+      actions={<div className="flex flex-wrap gap-2.5">
+        <button type="button" className="btn bg-white text-brand-forest hover:bg-brand-mint min-h-[44px] px-4 text-sm font-bold" onClick={()=>go('users')}>
+          <Icon name="userPlus" className="w-4 h-4"/> Manage Users
+        </button>
+        <button type="button" className="btn border border-white/25 bg-white/10 hover:bg-white/20 text-white min-h-[44px] px-4 text-sm font-bold" onClick={refreshAll}>
+          <Icon name="refresh" className="w-4 h-4"/> Refresh
+        </button>
+      </div>}
+    />
+
+    <ActiveEmergencyBanner alerts={d.emergencies.recent_active.map(a=>({...a,status:'Active'}))} onOpen={()=>go('emergency')}/>
+
+    {(d.caregivers.pending_approval>0||d.users.by_status.pending_approval>0)&&<div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3" role="status">
+      <div className="flex items-center gap-3">
+        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-200/70 text-amber-900">
+          <Icon name="alert" className="w-5 h-5"/>
+        </span>
+        <div>
+          <p className="font-bold text-amber-950">{d.users.by_status.pending_approval} account(s) waiting for approval</p>
+          <p className="text-xs text-amber-900">{d.caregivers.pending_approval} pending caregiver profile(s)</p>
+        </div>
+      </div>
+      <button type="button" className="btn-light btn-small shrink-0" onClick={()=>go('users')}>Review in Users</button>
+    </div>}
+
+    {/* Top KPI Strip */}
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <KpiCard icon="users" label="Total Users" value={d.users.total} subtext={`${d.users.by_status.active} active · ${d.users.by_status.inactive} inactive`} tone="teal" onClick={()=>go('users')}/>
+      <KpiCard icon="stethoscope" label="Caregivers" value={d.caregivers.total} subtext={`${d.caregivers.approved} approved · ${d.caregivers.pending_approval} pending`} tone="emerald" onClick={()=>go('users')}/>
+      <KpiCard icon="requests" label="Assistance Requests" value={d.requests.total} subtext={`${d.requests.pending} pending · ${d.requests.active} active`} tone="blue" onClick={()=>go('requests')}/>
+      <KpiCard icon="siren" label="Active Emergencies" value={d.emergencies.active} subtext={`${d.emergencies.last_7_days} in last 7 days`} tone="neutral" alertWhenPositive onClick={()=>go('emergency')}/>
     </div>
-    {(d.caregivers.pending_approval>0||d.users.by_status.pending_approval>0)&&<div className="card border-amber-300 bg-amber-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3" role="status">
-      <span className="font-bold">◆ {d.users.by_status.pending_approval} account(s) waiting for approval</span><button className="btn-light btn-small" onClick={()=>go('users')}>Review in Users</button></div>}
-    <div className="grid lg:grid-cols-2 gap-5">
-      <section className="card"><h3 className="text-xl font-black mb-4">Users by role</h3>
-        {d.users.total?<HBarChart unit="users" data={ROLES.map(r=>({label:ROLE_LABEL[r],value:d.users.by_role[r]||0}))}/>:<p className="text-slate-500">No users yet.</p>}</section>
-      <section className="card"><h3 className="text-xl font-black mb-4">Assistance requests by status</h3>
-        {d.requests.total?<HBarChart unit="requests" data={Object.entries(d.requests.by_status).map(([k,v])=>({label:k,value:v}))}/>:<p className="text-slate-500">No assistance requests yet.</p>}</section>
-      <section className="card"><h3 className="text-xl font-black mb-4">New registrations</h3><ColumnChart data={d.registrations_by_day}/></section>
-      <section className="card"><div className="flex justify-between items-center mb-3"><h3 className="text-xl font-black">Emergency overview</h3><button className="font-bold text-primary" onClick={()=>go('emergency')}>Open →</button></div>
-        <div className="grid grid-cols-3 gap-3 mb-4 text-center">{[['Active now',d.emergencies.active],['Last 7 days',d.emergencies.last_7_days],['All time',d.emergencies.total]].map(([l,v])=><div key={l} className="rounded-xl bg-slate-50 p-3"><div className="text-2xl font-black tabular-nums">{v}</div><div className="text-sm text-slate-600">{l}</div></div>)}</div>
-        {d.emergencies.recent_active.length?<ul className="divide-y">{d.emergencies.recent_active.map(a=><li key={a.id} className="py-2 flex justify-between gap-3"><div><b>🚨 {a.alert_type} — {a.elderly_name||'Unknown'}</b><div className="text-slate-500 text-sm">{a.description}</div></div><span className="text-sm text-slate-500 whitespace-nowrap">{timeAgo(a.created_at)}</span></li>)}</ul>
-          :<p className="text-green-800 font-semibold">✓ No active emergencies.</p>}</section>
-      <section className="card"><div className="flex justify-between items-center mb-3"><h3 className="text-xl font-black">Recent registrations</h3><button className="font-bold text-primary" onClick={()=>go('users')}>All users →</button></div>
-        {d.recent_registrations.length?<ul className="divide-y">{d.recent_registrations.map(u=><li key={u.id} className="py-2 flex justify-between items-center gap-3"><div className="min-w-0"><b className="block truncate">{u.name}</b><span className="text-sm text-slate-500 truncate block">{u.email}</span></div>
-          <div className="text-right shrink-0"><RoleBadge role={u.role}/><div className="text-sm text-slate-500 mt-1">{fmtDate(u.created_at)}</div></div></li>)}</ul>:<p className="text-slate-500">No registrations yet.</p>}</section>
-      <section className="card"><div className="flex justify-between items-center mb-3"><h3 className="text-xl font-black">Recent system activity</h3><button className="font-bold text-primary" onClick={()=>go('audit')}>Audit log →</button></div>
-        {d.recent_activity.length?<ul className="divide-y">{d.recent_activity.map(a=><li key={a.id} className="py-2 flex justify-between gap-3"><div className="min-w-0"><b>{a.actor_name}</b> <span className="text-slate-700">{actionLabel(a.action).toLowerCase()}</span><div className="text-sm text-slate-500 truncate">{detailsText(a.details)}</div></div><span className="text-sm text-slate-500 whitespace-nowrap">{timeAgo(a.created_at)}</span></li>)}</ul>:<p className="text-slate-500">No activity recorded yet.</p>}</section>
-    </div></div>;
+
+    {/* Management Shortcuts + System Health (real /api/health & /api/auth/setup-status data only) */}
+    <div className="grid lg:grid-cols-3 gap-6">
+      <SectionCard title="Administration Shortcuts" subtitle="Quick access to core admin controls" icon="settings" className="lg:col-span-2">
+        <div className="grid sm:grid-cols-2 gap-3">
+          {[
+            {icon:'users',title:'User Management',desc:'Create, edit, suspend, or approve accounts',action:()=>go('users')},
+            {icon:'shield',title:'Role Management',desc:'Assign admin, coordinator, caregiver, family & elderly roles',action:()=>go('users')},
+            {icon:'fileText',title:'Audit Log',desc:`Inspect sign-ins, role changes & ${deniedCount?`${deniedCount} recent denied`:'security events'}`,action:()=>go('audit')},
+            {icon:'messageSquare',title:'Complaint Management',desc:`${ca?`${ca.total} total · ${ca.by_status.Submitted} new`:'Review, investigate & resolve complaints'}`,action:()=>go('complaints')},
+            {icon:'activity',title:'Analytics & Exports',desc:'KPI trends, care quality metrics, PDF/Excel/CSV reports & history',action:()=>go('analytics')},
+            {icon:'chart',title:'Reports & Settings',desc:'Export requests CSV, manage categories & system settings',action:()=>go('admin')},
+          ].map(s=><button key={s.title} type="button" onClick={s.action} className="group rounded-xl border border-brand-border bg-brand-canvas/40 hover:bg-white hover:border-primary p-4 text-left transition-colors flex items-start gap-3">
+            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white border border-brand-border text-primary group-hover:bg-brand-mint/60">
+              <Icon name={s.icon} className="w-5 h-5"/>
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="font-bold text-sm text-brand-forest flex items-center justify-between gap-2">
+                <span>{s.title}</span>
+                <Icon name="arrowRight" className="w-4 h-4 text-brand-muted group-hover:text-primary"/>
+              </p>
+              <p className="text-xs text-brand-muted mt-0.5 leading-snug">{s.desc}</p>
+            </div>
+          </button>)}
+        </div>
+      </SectionCard>
+
+      <SectionCard title="System Health" subtitle="Live status from /api/health" icon="database">
+        <div className="space-y-3">
+          <div className={`rounded-xl border p-3.5 flex items-center justify-between gap-2 ${health.error?'border-red-200 bg-red-50':hOk?'border-emerald-200 bg-emerald-50/70':'border-brand-border bg-brand-canvas'}`}>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className={`h-2.5 w-2.5 rounded-full shrink-0 ${health.error?'bg-danger':hOk?'bg-emerald-600':'bg-amber-500'}`} aria-hidden="true"/>
+              <span className="text-sm font-bold text-brand-forest truncate">API &amp; Database</span>
+            </div>
+            <span className={`text-xs font-extrabold uppercase tracking-wide ${health.error?'text-danger':hOk?'text-emerald-900':'text-amber-900'}`}>
+              {health.error?'Error':!h?'Checking…':hOk?'Healthy':'Degraded'}
+            </span>
+          </div>
+
+          <dl className="divide-y divide-brand-border/60 text-sm">
+            <div className="py-2 flex justify-between gap-2">
+              <dt className="text-brand-muted">Database mode</dt>
+              <dd className="font-bold text-brand-forest capitalize">{h?.database_mode||'—'}</dd>
+            </div>
+            <div className="py-2 flex justify-between gap-2">
+              <dt className="text-brand-muted">DB connection</dt>
+              <dd className="font-bold text-brand-forest">{h?h.database_connected?'Connected':'Disconnected':'—'}</dd>
+            </div>
+            <div className="py-2 flex justify-between gap-2">
+              <dt className="text-brand-muted">Auth provider</dt>
+              <dd className="font-bold text-brand-forest capitalize">{setup.data?.auth_mode||'—'}</dd>
+            </div>
+            <div className="py-2 flex justify-between gap-2">
+              <dt className="text-brand-muted">Elderly profiles</dt>
+              <dd className="font-bold tabular-nums text-brand-forest">{d.elderly_profiles}</dd>
+            </div>
+          </dl>
+        </div>
+      </SectionCard>
+    </div>
+
+    {/* Charts Row: Users by Role, Account Status & Caregiver Stats, Requests by Status */}
+    <div className="grid lg:grid-cols-3 gap-6">
+      <SectionCard title="Users by Role" subtitle={`${d.users.total} total accounts`} icon="users">
+        {d.users.total?<DonutChart totalLabel="users" segments={ROLES.map(r=>({label:ROLE_LABEL[r],value:d.users.by_role[r]||0,color:ROLE_COLORS[r]}))}/>:<EmptyState compact icon="users" title="No users yet"/>}
+      </SectionCard>
+
+      <SectionCard title="Account & Caregiver Status" subtitle="Active, suspended & readiness breakdown" icon="shield">
+        <div className="space-y-4">
+          <HBarChart
+            unit="accounts"
+            showTable={false}
+            data={[
+              {label:'Active accounts',value:d.users.by_status.active||0,color:'bg-emerald-600'},
+              {label:'Suspended',value:d.users.by_status.inactive||0,color:'bg-slate-400'},
+              {label:'Pending approval',value:d.users.by_status.pending_approval||0,color:'bg-amber-500'},
+            ]}
+          />
+          <div className="pt-3 border-t border-brand-border/70">
+            <p className="text-xs font-bold uppercase tracking-wider text-brand-muted mb-2">Approved caregiver availability</p>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              {[
+                ['Available',cgAvail.available,'text-emerald-800 bg-emerald-50 border-emerald-200'],
+                ['Busy',cgAvail.busy,'text-amber-900 bg-amber-50 border-amber-200'],
+                ['Offline',cgAvail.offline,'text-slate-700 bg-slate-100 border-slate-200'],
+              ].map(([l,v,cls])=><div key={l} className={`rounded-xl border p-2.5 ${cls}`}>
+                <div className="text-xl font-extrabold tabular-nums">{v}</div>
+                <div className="text-[11px] font-semibold">{l}</div>
+              </div>)}
+            </div>
+          </div>
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Requests by Status" subtitle={`${d.requests.total} total requests`} icon="requests">
+        {d.requests.total?<HBarChart unit="requests" data={Object.entries(d.requests.by_status).map(([k,v])=>({label:k,value:v}))}/>:<EmptyState compact icon="requests" title="No assistance requests yet"/>}
+      </SectionCard>
+    </div>
+
+    {/* Activity Charts & Emergency Overview */}
+    <div className="grid lg:grid-cols-2 gap-6">
+      <SectionCard title="New Registrations" subtitle="Daily account sign-ups (last 14 days)" icon="chart">
+        <ColumnChart data={d.registrations_by_day} unit="registrations"/>
+      </SectionCard>
+
+      <SectionCard title="Emergency Overview" subtitle="Platform-wide SOS monitoring" icon="siren" action={<TextActionLink onClick={()=>go('emergency')}>Open</TextActionLink>}>
+        <div className="grid grid-cols-3 gap-3 mb-4 text-center">
+          {[['Active now',d.emergencies.active],['Last 7 days',d.emergencies.last_7_days],['All time',d.emergencies.total]].map(([l,v])=><div key={l} className="rounded-xl bg-brand-canvas border border-brand-border/70 p-3">
+            <div className="text-2xl font-extrabold tabular-nums text-brand-forest">{v}</div>
+            <div className="text-xs font-semibold text-brand-muted">{l}</div>
+          </div>)}
+        </div>
+        {d.emergencies.recent_active.length?<ul className="divide-y divide-brand-border/60">{d.emergencies.recent_active.map(a=><li key={a.id} className="py-2.5 flex justify-between gap-3">
+          <div className="min-w-0">
+            <b className="text-sm text-red-950 block">{a.alert_type} — {a.elderly_name||'Unknown'}</b>
+            <div className="text-xs text-brand-muted truncate">{a.description}</div>
+          </div>
+          <span className="text-xs text-brand-muted whitespace-nowrap">{timeAgo(a.created_at)}</span>
+        </li>)}</ul>
+          :<div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-900 font-semibold flex items-center gap-2">
+            <Icon name="checkCircle" className="w-4 h-4"/> No active emergencies right now.
+          </div>}
+      </SectionCard>
+    </div>
+
+    {/* Recent Registrations & Audit Log Overview */}
+    <div className="grid lg:grid-cols-2 gap-6">
+      <SectionCard title="Recent Registrations" subtitle="Latest users added to the platform" icon="users" action={<TextActionLink onClick={()=>go('users')}>All users</TextActionLink>}>
+        {d.recent_registrations.length?<ul className="divide-y divide-brand-border/60">{d.recent_registrations.map(u=><li key={u.id} className="py-2.5 first:pt-0 last:pb-0 flex justify-between items-center gap-3">
+          <div className="min-w-0"><b className="block text-sm text-brand-forest truncate">{u.name}</b><span className="text-xs text-brand-muted truncate block">{u.email}</span></div>
+          <div className="text-right shrink-0"><RoleBadge role={u.role}/><div className="text-[11px] text-brand-muted mt-1">{fmtDate(u.created_at)}</div></div>
+        </li>)}</ul>:<EmptyState compact icon="users" title="No registrations yet"/>}
+      </SectionCard>
+
+      <SectionCard title="Audit Log Overview" subtitle="Recent security and account events" icon="fileText" action={<TextActionLink onClick={()=>go('audit')}>Full audit log</TextActionLink>}>
+        {d.recent_activity.length?<ul className="divide-y divide-brand-border/60">{d.recent_activity.map(a=><li key={a.id} className="py-2.5 first:pt-0 last:pb-0 flex justify-between gap-3">
+          <div className="min-w-0 text-sm">
+            <b className="text-brand-forest">{a.actor_name}</b> <span className={a.action==='authorization_denied'?'text-danger font-semibold':'text-brand-muted'}>{actionLabel(a.action).toLowerCase()}</span>
+            <div className="text-xs text-brand-muted truncate mt-0.5">{detailsText(a.details)}</div>
+          </div>
+          <span className="text-xs text-brand-muted whitespace-nowrap shrink-0">{timeAgo(a.created_at)}</span>
+        </li>)}</ul>:<EmptyState compact icon="fileText" title="No activity recorded yet"/>}
+      </SectionCard>
+    </div>
+
+    {/* Complaint Analytics (Real database records via /api/complaints/analytics) */}
+    <SectionCard
+      title="Complaint Analytics"
+      subtitle="Live complaint counts, category breakdown, and 14-day resolution trends"
+      icon="messageSquare"
+      action={<TextActionLink onClick={()=>go('complaints')}>Manage complaints</TextActionLink>}
+    >
+      {complaints.error?<ErrorState error={complaints.error} onRetry={complaints.reload}/>:!ca?<Skeleton className="h-44"/>:<div className="space-y-6">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {[
+            ['Total',ca.total,'bg-brand-canvas border-brand-border text-brand-forest'],
+            ['New',ca.by_status.Submitted,'bg-blue-50 border-blue-200 text-blue-900'],
+            ['Under Review',ca.by_status['Under Review'],'bg-sky-50 border-sky-200 text-sky-900'],
+            ['In Progress',ca.by_status['In Progress'],'bg-amber-50 border-amber-200 text-amber-900'],
+            ['Resolved',ca.by_status.Resolved,'bg-emerald-50 border-emerald-200 text-emerald-900'],
+            ['Rejected',ca.by_status.Rejected,'bg-red-50 border-red-200 text-red-900'],
+          ].map(([label,val,cls])=><div key={label} className={`rounded-xl border p-3 text-center ${cls}`}>
+            <div className="text-2xl font-extrabold tabular-nums">{val}</div>
+            <div className="text-xs font-semibold mt-0.5">{label}</div>
+          </div>)}
+        </div>
+        <div className="grid lg:grid-cols-2 gap-6">
+          <div>
+            <h4 className="text-sm font-extrabold text-brand-forest mb-3">Complaints by Category</h4>
+            {ca.by_category.length?<HBarChart unit="complaints" data={ca.by_category.map(x=>({label:x.category,value:x.count}))}/>:<EmptyState compact icon="messageSquare" title="No complaints submitted yet"/>}
+          </div>
+          <div>
+            <h4 className="text-sm font-extrabold text-brand-forest mb-3">Complaint Resolution Trends (Last 14 Days)</h4>
+            <ColumnChart data={ca.resolved_by_day} unit="resolved"/>
+          </div>
+        </div>
+      </div>}
+    </SectionCard>
+  </div>;
 }
 
 // ---------- User management ----------
@@ -158,7 +345,9 @@ function UserDetail({id,me,onClose,onChanged,toast}){
         <div className="flex flex-wrap gap-2">
           {u.status==='active'?<button className="btn-danger btn-small" onClick={()=>setConfirm({title:'Suspend account?',message:<><b>{u.name}</b> will be signed out immediately and cannot log in until reactivated. Their records are kept.</>,label:'Suspend account',danger:true,fn:()=>patch(`/api/auth/users/${u.id}`,{status:'inactive'}),ok:'Account suspended.'})}>Suspend account</button>
             :<button className="btn-primary btn-small" onClick={()=>setConfirm({title:u.status==='pending_approval'?'Approve account?':'Reactivate account?',message:<><b>{u.name}</b> will be able to log in{u.role==='caregiver'?' and receive caregiving tasks':''}.</>,label:u.status==='pending_approval'?'Approve':'Reactivate',fn:()=>patch(`/api/auth/users/${u.id}`,{status:'active'}),ok:'Account activated.'})}>{u.status==='pending_approval'?'Approve account':'Reactivate account'}</button>}
-          <button className="btn-light btn-small" onClick={()=>setConfirm({title:'Issue a password reset code?',message:<>A one-time code for <b>{u.name}</b> will be shown to you. It expires in 1 hour.</>,label:'Issue code',fn:async()=>{ const r=await post(`/api/auth/users/${u.id}/reset-code`); setCode(r); return r; }})}>Issue reset code</button></div></>}
+          {data.auth_mode==='legacy'
+            ?<button className="btn-light btn-small" onClick={()=>setConfirm({title:'Issue a password reset code?',message:<>A one-time code for <b>{u.name}</b> will be shown to you. It expires in 1 hour.</>,label:'Issue code',fn:async()=>{ const r=await post(`/api/auth/users/${u.id}/reset-code`); setCode(r); return r; }})}>Issue reset code</button>
+            :<button className="btn-light btn-small" onClick={()=>setConfirm({title:'Send password setup/reset email?',message:<>A 6-digit password reset code will be emailed to <b>{u.email}</b>. No code is shown to you.</>,label:'Send email',fn:async()=>{ const r=await post(`/api/auth/users/${u.id}/send-reset-email`); toast(r.message); return r; }})}>Send reset email</button>}</div></>}
       </section>}
 
       <section><h3 className="text-lg font-black mb-2">Recent activity</h3>{data.recent_activity.length?<ul className="divide-y">{data.recent_activity.map(a=><li key={a.id} className="py-2 flex justify-between gap-3"><div className="min-w-0"><b>{actionLabel(a.action)}</b><div className="text-sm text-slate-500 truncate">{detailsText(a.details)}</div></div><span className="text-sm text-slate-500 whitespace-nowrap">{fmtDateTime(a.created_at)}</span></li>)}</ul>:<p className="text-slate-500">No activity recorded.</p>}</section>
@@ -175,8 +364,10 @@ function CreateUser({onClose,onCreated,toast}){
   const set=(k,v)=>setForm(f=>({...f,[k]:v}));
   async function submit(e){ e.preventDefault(); setBusy(true); setErr(''); try{ const r=await post('/api/auth/users',form); setResult(r); onCreated(); toast(`${r.user.name} created.`); }catch(e){ setErr(e.message); }finally{ setBusy(false); } }
   if(result) return <Modal title="Account created" onClose={onClose} footer={<button className="btn-primary btn-small" onClick={onClose} data-autofocus>Done</button>}>
-    <p><b>{result.user.name}</b> ({ROLE_LABEL[result.user.role]}) has been created. Give them this one-time setup code. On the login page they choose <b>Forgot password</b>, enter their email, this code and a new password.</p>
-    <p className="my-4 text-center text-4xl font-black tracking-[0.3em] select-all">{result.setup_code}</p><p className="text-sm text-slate-600">Expires {fmtDateTime(result.expires_at)}. It is not shown again.</p></Modal>;
+    {result.setup_code
+      ?<><p><b>{result.user.name}</b> ({ROLE_LABEL[result.user.role]}) has been created. Give them this one-time setup code. On the login page they choose <b>Forgot password</b>, enter their email, this code and a new password.</p>
+        <p className="my-4 text-center text-4xl font-black tracking-[0.3em] select-all">{result.setup_code}</p><p className="text-sm text-slate-600">Expires {fmtDateTime(result.expires_at)}. It is not shown again.</p></>
+      :<p>{result.message}</p>}</Modal>;
   return <Modal title="Add user" onClose={onClose}>
     <form className="space-y-4" onSubmit={submit}>
       {err&&<div className="rounded-xl bg-red-50 border border-red-200 p-3 text-red-800 font-semibold" role="alert">{err}</div>}

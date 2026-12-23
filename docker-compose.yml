@@ -1,0 +1,54 @@
+# Production Docker Compose configuration for CareConnect
+# Usage:
+#   1. Copy backend/.env.example to backend/.env and fill in production secrets (never commit it).
+#   2. For direct app container:
+#        docker compose up -d --build
+#   3. With Nginx HTTPS reverse proxy profile (after placing TLS certs in deploy/certs/):
+#        docker compose --profile proxy up -d --build
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: careconnect-app
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 4000
+      SERVE_FRONTEND: "true"
+      COOKIE_SECURE: "true"
+      TRUST_PROXY: "1"
+    ports:
+      - "127.0.0.1:4000:4000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: careconnect-nginx
+    profiles: ["proxy"]
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/certs:/etc/nginx/certs:ro

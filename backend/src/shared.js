@@ -1,5 +1,5 @@
 import jwt from 'jsonwebtoken';
-import { all, get, insert, one, update } from './db.js';
+import { all, allIn, get, insert, one, update } from './db.js';
 import { config } from './config.js';
 
 export const SECRET = config.jwtSecret;
@@ -94,7 +94,8 @@ const SENSITIVE=/pass|token|secret|code|key|hash/i;
 const scrub=d=>typeof d==='object'&&d!==null?JSON.stringify(Object.fromEntries(Object.entries(d).filter(([k])=>!SENSITIVE.test(k)))):String(d??'');
 export async function audit(userId,action,entityType,entityId,details){ try{ await insert('audit_logs',{user_id:userId||'',action,entity_type:entityType,entity_id:entityId||'',details:scrub(details).slice(0,2000)}); }catch(e){ console.error('audit write failed:',e.message); } }
 export async function notifyUsers(userIds,type,title,message,refType='',refId=''){
-  for(const id of [...new Set(userIds.filter(Boolean))]) await insert('notifications',{user_id:id,type,title,message,channel:'in-app',status:'unread',ref_type:refType,ref_id:refId});
+  // Independent rows for different users: written in parallel (one round trip instead of one per user).
+  await Promise.all([...new Set(userIds.filter(Boolean))].map(id=>insert('notifications',{user_id:id,type,title,message,channel:'in-app',status:'unread',ref_type:refType,ref_id:refId})));
 }
 export async function notifyRoles(roleList,type,title,message,refType='',refId=''){
   const users=await all('users'); await notifyUsers(users.filter(u=>roleList.includes(u.role)&&u.status==='active').map(u=>u.id),type,title,message,refType,refId);
@@ -129,6 +130,9 @@ export async function canAccessElderly(user,elderlyId,mode='read'){
 }
 export const canManageElderly=(user,elderlyId)=>canAccessElderly(user,elderlyId,'manage');
 export const scopeRows=async(user,rows,key='elderly_id')=>{ const ids=await elderlyContext(user); return ids?rows.filter(x=>ids.includes(x[key])):rows; };
+// Same result as scopeRows(user, await all(table), key), but non-staff users only download the
+// rows for their own elderly profiles instead of the whole table.
+export const scopedAll=async(user,table,key='elderly_id')=>{ const ids=await elderlyContext(user); return ids?allIn(table,key,ids):all(table); };
 export async function familyUserIds(elderlyId){ const links=await all('family_members',{elderly_id:elderlyId}); return links.map(x=>x.user_id).filter(Boolean); }
 export async function elderlyUserId(elderlyId){ const p=await one('elderly_profiles',{id:elderlyId}); return p?.user_id; }
 export async function assignedCaregiverUserIds(elderlyId){

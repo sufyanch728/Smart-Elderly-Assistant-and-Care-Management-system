@@ -1,84 +1,83 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { api, post, put, patch, del, SESSION_EXPIRED_EVENT } from './api.js';
 import { Badge, Field, useData, LoadState, Empty, Stat } from './ui.jsx';
-import { AdminDashboard, UserManagement, AuditLog } from './admin.jsx';
+import { BrandLogo } from './components/BrandLogo.jsx';
+import { DashboardShell } from './components/DashboardShell.jsx';
 
-
-function Auth({onLogin,notice=''}){
-  const [mode,setMode]=useState('welcome'); const [form,setForm]=useState({name:'',email:'',phone:'',password:'',role:'elderly',address:'',specialization:''});
-  const [msg,setMsg]=useState(notice); const [code,setCode]=useState('');
-  const [needsAdmin,setNeedsAdmin]=useState(false);
-  useEffect(()=>{ api('/api/auth/setup-status').then(d=>setNeedsAdmin(!!d.needs_admin)).catch(()=>{}); },[mode]);
-  const set=(k,v)=>setForm(f=>({...f,[k]:v}));
-  async function login(email=form.email,password=form.password){ try{ const d=await post('/api/auth/login',{email,password}); onLogin(d.user);}catch(e){setMsg(e.message);} }
-  async function register(){ try{ const d=await post('/api/auth/register',form); setMsg(d.message); setMode('login'); }catch(e){setMsg(e.message);} }
-  async function forgot(){ try{ const d=await post('/api/auth/forgot-password',{email:form.email}); setMsg(d.message);}catch(e){setMsg(e.message);} }
-  async function reset(){ try{ const d=await post('/api/auth/reset-password',{email:form.email,reset_code:code,password:form.password}); setMsg(d.message); setMode('login');}catch(e){setMsg(e.message);} }
-  return <div className="min-h-screen bg-gradient-to-br from-primarydark via-primary to-emerald-500 flex items-center justify-center p-4">
-    <div className="w-full max-w-xl bg-white rounded-3xl shadow-2xl p-6 sm:p-10">
-      <div className="text-center mb-6"><div className="text-5xl mb-2">💚</div><h1 className="text-3xl sm:text-4xl font-black text-primarydark">CareConnect</h1>
-      <p className="text-lg text-slate-600 mt-2">Smart Elderly Assistance &amp; Care Management System</p></div>
-      {msg&&<div className="mb-4 rounded-xl bg-amber-50 border border-amber-300 p-4 font-semibold">{msg}</div>}
-      {mode==='welcome'&&<div className="space-y-4"><p className="text-lg text-center">Daily help, medicine reminders, appointments, transport and emergency SOS — elderly, family and caregivers in one place.</p>
-        <button className="btn-primary w-full text-lg" onClick={()=>setMode('login')}>Log in</button>
-        <button className="btn-light w-full text-lg" onClick={()=>setMode('register')}>Create account</button></div>}
-      {mode==='login'&&<div className="space-y-4">
-        <Field label="Email" type="email" value={form.email} onChange={e=>set('email',e.target.value)} placeholder="you@example.com"/>
-        <Field label="Password" type="password" value={form.password} onChange={e=>set('password',e.target.value)}/>
-        <button className="btn-primary w-full text-lg" onClick={()=>login()}>Log in</button>
-        <div className="flex justify-between"><button className="font-bold text-primary" onClick={()=>setMode('forgot')}>Forgot password?</button><button className="font-bold text-primary" onClick={()=>setMode('register')}>Register</button></div></div>}
-      {mode==='register'&&<div className="space-y-4">
-        <Field label="Full name" value={form.name} onChange={e=>set('name',e.target.value)}/>
-        <Field label="Email" type="email" value={form.email} onChange={e=>set('email',e.target.value)}/>
-        <Field label="Phone" value={form.phone} onChange={e=>set('phone',e.target.value)}/>
-        <Field label="Password" type="password" value={form.password} onChange={e=>set('password',e.target.value)}/>
-        <Field label="I am a" options={['elderly','family','caregiver',...(needsAdmin?[{value:'admin',label:'admin (first account setup)'}]:[])]} value={form.role} onChange={e=>set('role',e.target.value)}/>
-        {needsAdmin&&form.role==='admin'&&<p className="text-sm text-slate-500">No admin exists yet, so this first admin account can be created here. After that, new admins and coordinators are assigned from User management.</p>}
-        {form.role==='elderly'&&<Field label="Home address" value={form.address} onChange={e=>set('address',e.target.value)}/>}
-        {form.role==='caregiver'&&<><Field label="Specialization" value={form.specialization} onChange={e=>set('specialization',e.target.value)}/><p className="text-sm text-slate-500">Caregiver accounts need admin approval before login.</p></>}
-        <button className="btn-primary w-full text-lg" onClick={register}>Register</button>
-        <button className="font-bold text-primary" onClick={()=>setMode('login')}>Already have an account? Log in</button></div>}
-      {mode==='forgot'&&<div className="space-y-4">
-        <Field label="Email" type="email" value={form.email} onChange={e=>set('email',e.target.value)}/>
-        <button className="btn-light w-full" onClick={forgot}>Request password reset</button>
-        <p className="text-sm text-slate-500">Your admin will be notified and will give you a one-time reset code. Enter it below.</p>
-        <Field label="Reset code from admin" value={code} onChange={e=>setCode(e.target.value)}/>
-        <Field label="New password (at least 8 characters)" type="password" value={form.password} onChange={e=>set('password',e.target.value)}/>
-        <button className="btn-primary w-full" onClick={reset}>Reset password</button>
-        <button className="font-bold text-primary" onClick={()=>setMode('login')}>Back to login</button></div>}
-    </div></div>;
+// ---------- Route-level code splitting ----------
+// Large pages are separate JS chunks so the first screen downloads and parses only what it needs.
+// Chunks are prefetched in the background when the browser is idle, and a chunk that is already
+// loaded renders synchronously (no loading flash), so navigation stays instant.
+function chunk(load){
+  let mod=null, pending=null;
+  const get=()=>pending||(pending=load().then(m=>(mod=m),e=>{ pending=null; throw e; }));
+  return { get, loaded:()=>mod };
 }
-
-function Dashboard({user,go,profiles}){
-  const summary=useData('/api/reports/summary'); const reminders=useData('/api/reminders'); const reqs=useData('/api/requests'); const alerts=useData('/api/emergency');
-  const s=summary.data?.summary||{};
-  async function sos(){ const pid=profiles[0]?.id; if(!pid)return alert('No elderly profile found for SOS.'); if(!confirm('Send emergency SOS now?'))return;
-    try{ await post('/api/emergency',{elderly_id:pid,alert_type:'SOS',description:'Emergency help requested from SOS button.'}); alert('SOS sent. Family, caregiver and coordinator have been notified in the app.'); alerts.reload(); }catch(e){alert(e.message);} }
-  return <div className="space-y-5">
-    <div className="card bg-gradient-to-r from-primarydark to-primary text-white"><h2 className="text-2xl sm:text-3xl font-black">Assalam-o-Alaikum, {user.name}</h2>
-    <p className="mt-1 text-emerald-50 capitalize">You are logged in as {user.role}. {user.role==='elderly'?'Press SOS in an emergency, or request daily help below.':'Here is today\'s care overview.'}</p></div>
-    {(user.role==='elderly'||user.role==='family')&&<button onClick={sos} className="w-full rounded-3xl bg-danger text-white font-black text-3xl sm:text-4xl shadow-xl hover:brightness-95" style={{minHeight:110}}>🆘 SOS — Emergency Help</button>}
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-      <Stat icon="🙋" label="Assistance requests" value={s.requests}/><Stat icon="✅" label="Care tasks" value={s.tasks}/>
-      <Stat icon="💊" label="Medications" value={s.medications}/><Stat icon="🚨" label="Active emergencies" value={s.active_emergency_alerts}/>
-    </div>
-    <div className="grid lg:grid-cols-2 gap-5">
-      <section className="card"><h3 className="text-xl font-black mb-3">Today's reminders</h3>
-        {(reminders.data?.reminders||[]).slice(0,6).map((r,i)=><div key={i} className="flex justify-between gap-3 border-b py-3"><div><b>{r.title}</b><div className="text-slate-500">{r.detail}</div></div><Badge>{r.type}</Badge></div>)}
-        {!reminders.data?.reminders?.length&&<p className="text-slate-500">No reminders.</p>}
-        {(user.role==='coordinator'||user.role==='admin')&&<button className="btn-light btn-small mt-4" onClick={async()=>{try{const d=await post('/api/scheduler/run');alert(`${d.message}. Created ${d.created} notification(s).`);}catch(e){alert(e.message);}}}>Run reminder scheduler</button>}</section>
-      <section className="card"><h3 className="text-xl font-black mb-3">Recent requests</h3>
-        {(reqs.data?.requests||[]).slice(0,5).map(r=><div key={r.id} className="flex justify-between gap-3 border-b py-3"><div><b>{r.category}</b><div className="text-slate-500">{r.description}</div></div><Badge>{r.status}</Badge></div>)}
-        {!reqs.data?.requests?.length&&<p className="text-slate-500">No requests yet.</p>}
-        <button className="btn-primary btn-small mt-4" onClick={()=>go('requests')}>Open requests</button></section>
-    </div></div>;
+const CHUNKS={
+  auth:chunk(()=>import('./components/AuthPage.jsx')),
+  admin:chunk(()=>import('./admin.jsx')),
+  elderly:chunk(()=>import('./components/dashboards/ElderlyDashboard.jsx')),
+  family:chunk(()=>import('./components/dashboards/FamilyDashboard.jsx')),
+  caregiver:chunk(()=>import('./components/dashboards/CaregiverDashboard.jsx')),
+  coordinator:chunk(()=>import('./components/dashboards/CoordinatorDashboard.jsx')),
+  complaints:chunk(()=>import('./components/Complaints.jsx')),
+  emergency:chunk(()=>import('./components/EmergencyCenter.jsx')),
+  notifications:chunk(()=>import('./components/NotificationsCenter.jsx')),
+  analytics:chunk(()=>import('./components/AnalyticsReports.jsx')),
+};
+const RELOAD_FLAG='sec_chunk_reload';
+function fromChunk(c,name){
+  return lazy(()=>{
+    const m=c.loaded();
+    if(m) return { then:resolve=>resolve({ default:m[name] }) }; // already loaded: resolve synchronously
+    return c.get().then(m2=>{ try{ sessionStorage.removeItem(RELOAD_FLAG); }catch{} return { default:m2[name] }; },err=>{
+      // After a redeploy an open tab may ask for a chunk file that no longer exists: reload once
+      // to pick up the new build instead of showing a blank page.
+      let reloaded=false; try{ reloaded=sessionStorage.getItem(RELOAD_FLAG)==='1'; if(!reloaded) sessionStorage.setItem(RELOAD_FLAG,'1'); }catch{}
+      if(!reloaded){ location.reload(); return new Promise(()=>{}); }
+      throw err;
+    });
+  });
 }
+const AuthPage=fromChunk(CHUNKS.auth,'AuthPage');
+const AdminDashboard=fromChunk(CHUNKS.admin,'AdminDashboard');
+const UserManagement=fromChunk(CHUNKS.admin,'UserManagement');
+const AuditLog=fromChunk(CHUNKS.admin,'AuditLog');
+const ElderlyDashboard=fromChunk(CHUNKS.elderly,'ElderlyDashboard');
+const FamilyDashboard=fromChunk(CHUNKS.family,'FamilyDashboard');
+const CaregiverDashboard=fromChunk(CHUNKS.caregiver,'CaregiverDashboard');
+const CoordinatorDashboard=fromChunk(CHUNKS.coordinator,'CoordinatorDashboard');
+const ComplaintBox=fromChunk(CHUNKS.complaints,'ComplaintBox');
+const ComplaintManagement=fromChunk(CHUNKS.complaints,'ComplaintManagement');
+const EmergencyCenter=fromChunk(CHUNKS.emergency,'EmergencyCenter');
+const NotificationsCenter=fromChunk(CHUNKS.notifications,'NotificationsCenter');
+const AnalyticsReports=fromChunk(CHUNKS.analytics,'AnalyticsReports');
+// Chunks each role can open (navigation already limits pages per role; the backend enforces access).
+const ROLE_CHUNKS={
+  elderly:['elderly','emergency','notifications','complaints'],
+  family:['family','emergency','notifications','complaints'],
+  caregiver:['caregiver','emergency','notifications'],
+  coordinator:['coordinator','admin','emergency','notifications','complaints','analytics'],
+  admin:['admin','emergency','notifications','complaints','analytics'],
+};
+const DASHBOARD_CHUNKS=['elderly','family','caregiver','coordinator','admin'];
+function prefetchWhenIdle(names){
+  const run=()=>{ for(const n of names) CHUNKS[n]?.get().catch(()=>{}); };
+  if(typeof window.requestIdleCallback==='function'){ const id=requestIdleCallback(run,{timeout:2000}); return()=>cancelIdleCallback(id); }
+  const t=setTimeout(run,300); return()=>clearTimeout(t);
+}
+const Splash=()=>(
+  <div className="min-h-screen bg-brand-canvas flex flex-col items-center justify-center gap-4" aria-busy="true">
+    <BrandLogo variant="full" theme="light" size="md" />
+    <p className="text-sm font-semibold text-brand-muted">Loading your care workspace…</p>
+  </div>
+);
 
 function Requests({user,profiles}){
   const {data,error,reload}=useData('/api/requests'); const cats=useData('/api/categories'); const cgs=useData('/api/caregivers');
   const [form,setForm]=useState({elderly_id:'',category:'Shopping',description:'',priority:'normal'}); const [assign,setAssign]=useState({});
   const pid=form.elderly_id||profiles[0]?.id||'';
-  async function create(){ try{await post('/api/requests',{...form,elderly_id:pid}); setForm(f=>({...f,description:''})); reload();}catch(e){alert(e.message);} }
+  async function create(){ if(!pid){alert('No elderly profile is linked to this account yet.');return;} try{await post('/api/requests',{...form,elderly_id:pid}); setForm(f=>({...f,description:''})); reload();}catch(e){alert(e.message);} }
   async function act(path,body,method='PATCH'){ try{await api(path,{method,body:JSON.stringify(body)}); reload();}catch(e){alert(e.message);} }
   return <div className="space-y-5"><h2 className="text-3xl font-black">Assistance Requests</h2>
     {(user.role==='elderly'||user.role==='family')&&<section className="card space-y-4"><h3 className="text-xl font-black">New assistance request</h3>
@@ -130,7 +129,7 @@ function Availability(){ const [v,setV]=useState('available'); return <section c
 function Medications({profiles}){
   const {data,error,reload}=useData('/api/medications'); const [form,setForm]=useState({elderly_id:'',name:'',dosage:'',schedule_time:'08:00',frequency:'Daily'});
   const pid=form.elderly_id||profiles[0]?.id||'';
-  async function create(){try{await post('/api/medications',{...form,elderly_id:pid});setForm(f=>({...f,name:'',dosage:''}));reload();}catch(e){alert(e.message);}}
+  async function create(){ if(!pid){alert('No elderly profile is linked to this account yet.');return;} try{await post('/api/medications',{...form,elderly_id:pid});setForm(f=>({...f,name:'',dosage:''}));reload();}catch(e){alert(e.message);} }
   async function record(id,status){try{await post(`/api/medications/${id}/record`,{status});reload();}catch(e){alert(e.message);}}
   return <div className="space-y-5"><h2 className="text-3xl font-black">💊 Medications &amp; Reminders</h2>
     <section className="card space-y-4"><h3 className="text-xl font-black">Add medication</h3><div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
@@ -153,7 +152,7 @@ function Medications({profiles}){
 function Appointments({profiles}){
   const {data,error,reload}=useData('/api/appointments');
   const [form,setForm]=useState({elderly_id:'',provider:'',location:'',appointment_date:'',appointment_time:'10:00',reason:''}); const pid=form.elderly_id||profiles[0]?.id||'';
-  async function create(){try{await post('/api/appointments',{...form,elderly_id:pid});reload();}catch(e){alert(e.message);}}
+  async function create(){ if(!pid){alert('No elderly profile is linked to this account yet.');return;} try{await post('/api/appointments',{...form,elderly_id:pid});reload();}catch(e){alert(e.message);} }
   return <div className="space-y-5"><h2 className="text-3xl font-black">📅 Appointments</h2>
     <section className="card space-y-4"><h3 className="text-xl font-black">Book appointment</h3><div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
       <Field label="Elderly person" options={profiles.map(p=>({value:p.id,label:p.name||p.id}))} value={pid} onChange={e=>setForm({...form,elderly_id:e.target.value})}/>
@@ -230,27 +229,88 @@ function Notifications(){
     {!data?<LoadState error={error}/>:!data.notifications?.length&&<Empty text="No notifications."/>}</div>;
 }
 function Profile({user,profiles,reloadProfiles}){
-  const contacts=useData('/api/contacts'); const [form,setForm]=useState({elderly_id:'',name:'',relationship:'',phone:'',email:'',priority:'1',is_emergency_contact:'true'});
-  const pid=form.elderly_id||profiles[0]?.id||''; const [edit,setEdit]=useState({});
+  const contacts=useData('/api/contacts');
+  const [form,setForm]=useState({elderly_id:'',name:'',relationship:'',phone:'',email:'',priority:'1',is_emergency_contact:'true',link_email:''});
+  const pid=form.elderly_id||profiles[0]?.id||'';
+  const [edit,setEdit]=useState({});
+  const [msg,setMsg]=useState(null);
+  const [savingId,setSavingId]=useState('');
+  const [addingContact,setAddingContact]=useState(false);
+  const canLinkFamily=['elderly','coordinator','admin'].includes(user.role);
+
+  async function saveProfile(p){
+    setSavingId(p.id); setMsg(null);
+    try{
+      await put(`/api/profiles/${p.id}`,edit[p.id]||{});
+      setMsg({type:'success',text:`Profile saved for ${p.name||'elderly user'}.`});
+      reloadProfiles();
+    }catch(e){
+      setMsg({type:'error',text:e.message||'Could not save profile.'});
+    }finally{ setSavingId(''); }
+  }
+
+  async function addContact(){
+    if(!pid){ setMsg({type:'error',text:'No elderly profile is linked to this account yet.'}); return; }
+    setAddingContact(true); setMsg(null);
+    try{
+      await post('/api/contacts',{
+        elderly_id:pid,
+        name:form.name,
+        relationship:form.relationship,
+        phone:form.phone,
+        email:form.email,
+        priority:form.priority,
+        is_emergency_contact:form.is_emergency_contact,
+        ...(canLinkFamily&&form.link_email.trim()?{link_email:form.link_email.trim()}:{}),
+      });
+      setForm(f=>({...f,name:'',relationship:'',phone:'',email:'',link_email:''}));
+      setMsg({type:'success',text:form.link_email.trim()?'Contact added and linked to the family account.':'Contact added.'});
+      contacts.reload();
+    }catch(e){
+      setMsg({type:'error',text:e.message||'Could not add contact.'});
+    }finally{ setAddingContact(false); }
+  }
+
+  async function deleteContact(c){
+    if(!confirm('Delete contact?')) return;
+    setMsg(null);
+    try{
+      await del(`/api/contacts/${c.id}`);
+      setMsg({type:'success',text:'Contact deleted.'});
+      contacts.reload();
+    }catch(e){
+      setMsg({type:'error',text:e.message||'Could not delete contact.'});
+    }
+  }
+
   return <div className="space-y-5"><h2 className="text-3xl font-black">👤 Profile &amp; Emergency Contacts</h2>
+    {msg&&<div role={msg.type==='error'?'alert':'status'} className={`rounded-xl border p-4 font-semibold ${msg.type==='error'?'border-red-200 bg-red-50 text-red-800':'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>{msg.text}</div>}
+    {contacts.error&&<div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800 font-semibold">{contacts.error}</div>}
     <div className="grid lg:grid-cols-2 gap-4">{profiles.map(p=><article key={p.id} className="card space-y-3">
       <h3 className="text-2xl font-black">{p.name}</h3><p className="text-slate-500">{p.email} · {p.phone} {p.blood_group&&<>· Blood {p.blood_group}</>}</p>
       <Field label="Address" value={edit[p.id]?.address??p.address??''} onChange={e=>setEdit({...edit,[p.id]:{...edit[p.id],address:e.target.value}})}/>
       <Field label="Assistance requirements" textarea value={edit[p.id]?.assistance_requirements??p.assistance_requirements??''} onChange={e=>setEdit({...edit,[p.id]:{...edit[p.id],assistance_requirements:e.target.value}})}/>
       <Field label="Emergency notes" textarea value={edit[p.id]?.emergency_notes??p.emergency_notes??''} onChange={e=>setEdit({...edit,[p.id]:{...edit[p.id],emergency_notes:e.target.value}})}/>
-      <button className="btn-primary btn-small" onClick={async()=>{await put(`/api/profiles/${p.id}`,edit[p.id]||{});alert('Profile saved.');reloadProfiles();}}>Save profile</button></article>)}</div>
-    {!profiles.length&&<Empty text="No elderly profile linked to this account."/>}
-    <section className="card space-y-4"><h3 className="text-xl font-black">Add family / emergency contact</h3><div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <button className="btn-primary btn-small" disabled={savingId===p.id} onClick={()=>saveProfile(p)}>{savingId===p.id?'Saving…':'Save profile'}</button></article>)}</div>
+    {!profiles.length&&<div className="card border-amber-200 bg-amber-50 text-amber-950 space-y-1">
+      <b className="block text-lg">No elderly profile linked to this account yet</b>
+      <p className="text-sm">{user.role==='family'?'Ask the elderly person (or a coordinator/admin) to add your registered family account email under Profile & Emergency Contacts so you can view and manage their care profile.':'Ask a coordinator or administrator to create or link an elderly profile.'}</p>
+    </div>}
+    {profiles.length>0&&<section className="card space-y-4"><h3 className="text-xl font-black">Add family / emergency contact</h3><div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
       <Field label="Elderly person" options={profiles.map(p=>({value:p.id,label:p.name||p.id}))} value={pid} onChange={e=>setForm({...form,elderly_id:e.target.value})}/>
       <Field label="Name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/>
       <Field label="Relationship" value={form.relationship} onChange={e=>setForm({...form,relationship:e.target.value})}/>
       <Field label="Phone" value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})}/>
       <Field label="Email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/>
       <Field label="Emergency priority (1 = first)" type="number" value={form.priority} onChange={e=>setForm({...form,priority:e.target.value})}/></div>
-      <button className="btn-primary" onClick={async()=>{try{await post('/api/contacts',{...form,elderly_id:pid});contacts.reload();}catch(e){alert(e.message);}}}>Add contact</button></section>
+      {canLinkFamily&&<div className="rounded-xl border border-brand-border bg-brand-canvas/50 p-3.5 space-y-1">
+        <Field label="Link to registered family account (optional email)" type="email" placeholder="family-member@example.com" value={form.link_email} onChange={e=>setForm({...form,link_email:e.target.value})}/>
+        <p className="text-xs text-brand-muted">Enter the exact email of an existing <b>Family</b> account to grant them access to this elderly profile.</p>
+      </div>}
+      <button className="btn-primary" disabled={addingContact} onClick={addContact}>{addingContact?'Adding…':'Add contact'}</button></section>}
     <div className="grid lg:grid-cols-2 gap-4">{(contacts.data?.contacts||[]).map(c=><article key={c.id} className="card flex justify-between gap-3">
-      <div><b className="text-lg">{c.priority}. {c.name}</b><p className="text-slate-500">{c.relationship} · {c.phone} {c.email&&<>· {c.email}</>}</p></div>
-      <button className="btn-light btn-small" onClick={async()=>{if(confirm('Delete contact?')){await del(`/api/contacts/${c.id}`);contacts.reload();}}}>Delete</button></article>)}</div>
+      <div><b className="text-lg">{c.priority}. {c.name}</b><p className="text-slate-500">{c.relationship} · {c.phone} {c.email&&<>· {c.email}</>}</p>{c.user_id&&<span className="inline-block mt-1 text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-full px-2.5 py-0.5">Linked app account</span>}</div>
+      <button className="btn-light btn-small" onClick={()=>deleteContact(c)}>Delete</button></article>)}</div>
   </div>;
 }
 function FeedbackPage(){ const {data,error}=useData('/api/feedback'); const reqs=useData('/api/requests');
@@ -297,68 +357,167 @@ export default function App(){
   // The session is an httpOnly cookie; the server is the source of truth for who is logged in.
   const [user,setUser]=useState(null); const [checking,setChecking]=useState(true); const [notice,setNotice]=useState('');
   useEffect(()=>{ localStorage.removeItem('se_token'); localStorage.removeItem('se_user');
-    api('/api/auth/me').then(d=>setUser(d.user)).catch(()=>setUser(null)).finally(()=>setChecking(false)); },[]);
+    CHUNKS.auth.get().catch(()=>{}); // login screen code downloads in parallel with the session check
+    // A signed-in user's dashboard code is fetched before the splash is replaced, so the first
+    // screen appears complete (same as before splitting) instead of flashing an empty page.
+    api('/api/auth/me').then(async d=>{ const c=CHUNKS[d.user?.role==='admin'?'admin':d.user?.role]; if(c) await c.get().catch(()=>{}); setUser(d.user); }).catch(()=>setUser(null)).finally(()=>setChecking(false)); },[]);
+  // Background prefetch: on the login screen, every dashboard (so signing in is instant); once
+  // signed in, the pages that role can open.
+  useEffect(()=>{ if(checking) return; return prefetchWhenIdle(user?(ROLE_CHUNKS[user.role]||[]):DASHBOARD_CHUNKS); },[checking,user?.role]);
   useEffect(()=>{ const f=e=>{ setUser(u=>{ if(u) setNotice(e.detail?.error||'Your session has expired. Please log in again.'); return null; }); };
     addEventListener(SESSION_EXPIRED_EVENT,f); return()=>removeEventListener(SESSION_EXPIRED_EVENT,f); },[]);
   const [route,setRoute]=useState(()=>location.hash.replace('#','')||'dashboard');
   const profilesData=useData(user?'/api/profiles':null,[user?.id]); const profiles=profilesData.data?.profiles||[];
-  const notif=useData(user?'/api/notifications':null,[user?.id,route]); const unread=(notif.data?.notifications||[]).filter(n=>n.status==='unread').length;
+  const notif=useData(user?'/api/notifications':null,[user?.id,route]);
+  const notifications=notif.data?.notifications||[];
+  const unread=notifications.filter(n=>n.status==='unread').length;
   useEffect(()=>{const f=()=>setRoute(location.hash.replace('#','')||'dashboard');addEventListener('hashchange',f);return()=>removeEventListener('hashchange',f);},[]);
   const go=r=>{location.hash=r;setRoute(r);window.scrollTo(0,0);};
-  if(checking) return <div className="min-h-screen flex items-center justify-center text-xl text-slate-500" aria-busy="true">Loading CareConnect…</div>;
-  if(!user) return <Auth key={notice} notice={notice} onLogin={u=>{setNotice('');setUser(u);go('dashboard');}}/>;
-  const allNav=[
-    ['dashboard','🏠','Home / Dashboard',['elderly','family','caregiver','coordinator','admin']],
-    ['requests','🙋','Requests',['elderly','family','coordinator','admin']],
-    ['tasks','✅','Care Tasks',['caregiver','coordinator','admin']],
-    ['medications','💊','Medications',['elderly','family','coordinator','admin']],
-    ['appointments','📅','Appointments',['elderly','family','coordinator','admin']],
-    ['emergency','🚨','Emergency',['elderly','family','caregiver','coordinator','admin']],
-    ['transport','🚗','Transport',['elderly','family','coordinator','admin']],
-    ['notifications','🔔',`Alerts${unread?` (${unread})`:''}`,['elderly','family','caregiver','coordinator','admin']],
-    ['profile','👤','Profile & Contacts',['elderly','family','admin','coordinator']],
-    ['feedback','⭐','Feedback',['elderly','family','coordinator','admin']],
-    ['users','👥','Users',['coordinator','admin']],
-    ['audit','🧾','Audit Log',['coordinator','admin']],
-    ['admin','📊','Reports & Settings',['coordinator','admin']],
-    ['states','🎨','UI States',['elderly','family','caregiver','coordinator','admin']],
+  if(checking) return <Splash/>;
+  if(!user) return <Suspense fallback={<Splash/>}><AuthPage key={notice} notice={notice} onLogin={u=>{setNotice('');setUser(u);go('dashboard');}}/></Suspense>;
+
+  const allNavGroups=[
+    {
+      label:'Overview',
+      items:[
+        {id:'dashboard',icon:'home',label:'Dashboard',roles:['elderly','family','caregiver','coordinator','admin']},
+        {id:'notifications',icon:'bell',label:'Alerts & Updates',roles:['elderly','family','caregiver','coordinator','admin']},
+      ],
+    },
+    {
+      label:'Care Services',
+      items:[
+        {id:'requests',icon:'requests',label:'Requests',roles:['elderly','family','coordinator','admin']},
+        {id:'tasks',icon:'tasks',label:'Care Tasks',roles:['caregiver','coordinator','admin']},
+        {id:'medications',icon:'pill',label:'Medications',roles:['elderly','family','coordinator','admin']},
+        {id:'appointments',icon:'calendar',label:'Appointments',roles:['elderly','family','coordinator','admin']},
+        {id:'transport',icon:'car',label:'Transport',roles:['elderly','family','coordinator','admin']},
+        {id:'emergency',icon:'siren',label:'Emergency',roles:['elderly','family','caregiver','coordinator','admin']},
+      ],
+    },
+    {
+      label:'Account',
+      items:[
+        {id:'profile',icon:'user',label:'Profile & Contacts',roles:['elderly','family','admin','coordinator']},
+        {id:'feedback',icon:'star',label:'Feedback',roles:['elderly','family','coordinator','admin']},
+        {id:'complaints',icon:'messageSquare',label:user.role==='elderly'||user.role==='family'?'Complaint Box':'Complaints',roles:['elderly','family','coordinator','admin']},
+      ],
+    },
+    {
+      label:'Administration',
+      items:[
+        {id:'users',icon:'users',label:'Users & Roles',roles:['coordinator','admin']},
+        {id:'audit',icon:'fileText',label:'Audit Log',roles:['coordinator','admin']},
+        {id:'analytics',icon:'activity',label:'Analytics & Exports',roles:['coordinator','admin']},
+        {id:'admin',icon:'chart',label:'Reports & Settings',roles:['coordinator','admin']},
+        {id:'states',icon:'palette',label:'UI States',roles:['elderly','family','caregiver','coordinator','admin']},
+      ],
+    },
   ];
-  const nav=allNav.filter(n=>n[3].includes(user.role));
-  const staff=user.role==='admin'||user.role==='coordinator';
-  const mobileTabs=[['dashboard','🏠','Home'],['requests','🙋','Requests'],staff?['users','👥','Users']:['medications','💊','Meds'],['notifications','🔔','Alerts'],['more','☰','More']].filter(t=>t[0]==='more'||nav.some(n=>n[0]===t[0]));
+
+  const navGroups=allNavGroups
+    .map(g=>({...g,items:g.items.filter(item=>item.roles.includes(user.role))}))
+    .filter(g=>g.items.length>0);
+  const nav=navGroups.flatMap(g=>g.items);
+  const canOpenProfile=nav.some(n=>n.id==='profile');
+
+  const mobileTabsByRole={
+    elderly:[
+      {id:'dashboard',icon:'home',label:'Home'},
+      {id:'requests',icon:'requests',label:'Help'},
+      {id:'medications',icon:'pill',label:'Meds'},
+      {id:'emergency',icon:'siren',label:'SOS'},
+      {id:'more',icon:'menu',label:'Menu'},
+    ],
+    family:[
+      {id:'dashboard',icon:'home',label:'Home'},
+      {id:'requests',icon:'requests',label:'Requests'},
+      {id:'medications',icon:'pill',label:'Meds'},
+      {id:'notifications',icon:'bell',label:'Alerts'},
+      {id:'more',icon:'menu',label:'Menu'},
+    ],
+    caregiver:[
+      {id:'dashboard',icon:'home',label:'Home'},
+      {id:'tasks',icon:'tasks',label:'Tasks'},
+      {id:'emergency',icon:'siren',label:'Alerts'},
+      {id:'notifications',icon:'bell',label:'Updates'},
+      {id:'more',icon:'menu',label:'Menu'},
+    ],
+    coordinator:[
+      {id:'dashboard',icon:'home',label:'Overview'},
+      {id:'requests',icon:'requests',label:'Requests'},
+      {id:'tasks',icon:'tasks',label:'Tasks'},
+      {id:'users',icon:'users',label:'Users'},
+      {id:'more',icon:'menu',label:'Menu'},
+    ],
+    admin:[
+      {id:'dashboard',icon:'home',label:'Overview'},
+      {id:'users',icon:'users',label:'Users'},
+      {id:'audit',icon:'fileText',label:'Audit'},
+      {id:'admin',icon:'chart',label:'Reports'},
+      {id:'more',icon:'menu',label:'Menu'},
+    ],
+  };
+  const mobileTabs=(mobileTabsByRole[user.role]||mobileTabsByRole.elderly).filter(t=>t.id==='more'||nav.some(n=>n.id===t.id));
+
+  const dashboardTitleByRole={
+    elderly:'My Care Home',
+    family:'Family Care Dashboard',
+    caregiver:'Caregiver Dashboard',
+    coordinator:'Coordinator Operations',
+    admin:'Administrator Dashboard',
+  };
+  const currentNav=nav.find(n=>n.id===route);
+  const pageTitle=route==='dashboard'?(dashboardTitleByRole[user.role]||'Dashboard'):route==='more'?'Menu':(currentNav?.label||'Page');
+
   async function logout(){try{await post('/api/auth/logout');}catch{} setNotice('');setUser(null);}
+  async function markAllRead(){try{await post('/api/notifications/read-all');notif.reload();}catch{}}
+
   // Navigation only hides pages; the backend enforces every permission.
-  const allowedRoute=route==='more'||route==='dashboard'||nav.some(n=>n[0]===route);
-  const page = !allowedRoute?<div className="card text-center py-10"><h2 className="text-2xl font-black">Page not available</h2><p className="text-slate-500 mt-2">Your account ({user.role}) does not have access to this page.</p><button className="btn-primary btn-small mt-4" onClick={()=>go('dashboard')}>Go to dashboard</button></div>
+  const allowedRoute=route==='more'||route==='dashboard'||nav.some(n=>n.id===route);
+  const dashboardView =
+    user.role==='elderly'?<ElderlyDashboard user={user} go={go} profiles={profiles} onNotificationsChanged={notif.reload}/>
+    :user.role==='family'?<FamilyDashboard user={user} go={go} profiles={profiles} onNotificationsChanged={notif.reload}/>
+    :user.role==='caregiver'?<CaregiverDashboard user={user} go={go}/>
+    :user.role==='coordinator'?<CoordinatorDashboard user={user} go={go}/>
+    :<AdminDashboard user={user} go={go}/>;
+
+  const page = !allowedRoute?<div className="card text-center py-10"><h2 className="text-2xl font-black text-brand-forest">Page not available</h2><p className="text-brand-muted mt-2">Your account ({user.role}) does not have access to this page.</p><button className="btn-primary btn-small mt-4" onClick={()=>go('dashboard')}>Go to dashboard</button></div>
     :route==='requests'?<Requests user={user} profiles={profiles}/>
     :route==='tasks'?<Tasks user={user}/>
     :route==='medications'?<Medications profiles={profiles}/>
     :route==='appointments'?<Appointments profiles={profiles}/>
-    :route==='emergency'?<Emergency user={user} profiles={profiles}/>
+    :route==='emergency'?<EmergencyCenter user={user} profiles={profiles}/>
     :route==='transport'?<Transport user={user} profiles={profiles}/>
-    :route==='notifications'?<Notifications/>
+    :route==='notifications'?<NotificationsCenter user={user} onChanged={notif.reload}/>
     :route==='profile'?<Profile user={user} profiles={profiles} reloadProfiles={profilesData.reload}/>
     :route==='feedback'?<FeedbackPage/>
+    :(route==='complaints'||route==='complaint-box')&&(user.role==='elderly'||user.role==='family')?<ComplaintBox user={user} go={go} profiles={profiles} onNotificationsChanged={notif.reload}/>
+    :(route==='complaints'||route==='complaint-box')&&(user.role==='coordinator'||user.role==='admin')?<ComplaintManagement user={user}/>
+    :route==='analytics'?<AnalyticsReports user={user}/>
     :route==='admin'?<Admin user={user}/>
     :route==='users'?<UserManagement user={user}/>
     :route==='audit'?<AuditLog/>
     :route==='states'?<States/>
-    :route==='more'?<div className="space-y-3"><h2 className="text-3xl font-black">More</h2>{nav.map(([r,icon,label])=><button key={r} onClick={()=>go(r)} className="card w-full text-left text-lg font-bold">{icon} {label}</button>)}</div>
-    :(user.role==='admin'||user.role==='coordinator')?<AdminDashboard user={user} go={go}/>
-    :<Dashboard user={user} go={go} profiles={profiles}/>;
-  return <div className="min-h-screen lg:flex">
-    <aside className="hidden lg:flex lg:flex-col lg:w-72 lg:min-h-screen bg-primarydark text-white p-5 sticky top-0 h-screen overflow-y-auto">
-      <div className="text-3xl font-black">💚 CareConnect</div><p className="text-emerald-100 mt-1 mb-6">Smart Elderly System</p>
-      <nav className="space-y-2 flex-1">{nav.map(([r,icon,label])=><button key={r} onClick={()=>go(r)} className={`w-full text-left rounded-xl px-4 font-bold ${route===r?'bg-white text-primarydark':'hover:bg-white/10'}`} style={{minHeight:52}}>{icon} {label}</button>)}</nav>
-      <div className="border-t border-white/20 pt-4 mt-4"><b>{user.name}</b><div className="capitalize text-emerald-100">{user.role}</div>
-      <button onClick={logout} className="btn-accent w-full mt-3">Log out</button></div></aside>
-    <div className="flex-1 min-w-0">
-      <header className="lg:hidden bg-primarydark text-white p-4 flex justify-between items-center sticky top-0 z-20"><div><b className="text-xl">💚 CareConnect</b><div className="text-sm capitalize">{user.name} · {user.role}</div></div>
-      <button onClick={logout} className="btn-accent btn-small">Log out</button></header>
-      <header className="hidden lg:flex bg-white border-b px-8 py-4 justify-between items-center sticky top-0 z-20"><b className="text-lg capitalize">{route.replace('-',' ')}</b><span className="text-slate-500">{user.email}</span></header>
-      <main className="p-4 sm:p-6 lg:p-8 pb-28 lg:pb-8 max-w-7xl mx-auto">{profilesData.error&&<div className="card mb-4 text-red-700 font-bold">{profilesData.error}</div>}{page}</main>
-    </div>
-    <nav className="lg:hidden fixed bottom-0 inset-x-0 bg-white border-t shadow-2xl z-30 grid" style={{gridTemplateColumns:`repeat(${mobileTabs.length},1fr)`}}>
-      {mobileTabs.map(([r,icon,label])=><button key={r} onClick={()=>go(r)} className={`py-2 font-bold ${route===r?'text-primary':'text-slate-500'}`} style={{minHeight:64}}><div className="text-2xl">{icon}</div><div className="text-sm">{label}</div></button>)}
-    </nav></div>;
+    :route==='more'?<div className="space-y-3"><h2 className="text-2xl font-extrabold text-brand-forest">All Pages</h2><div className="grid sm:grid-cols-2 gap-3">{nav.map(item=><button key={item.id} onClick={()=>go(item.id)} className="card w-full text-left text-base font-bold text-brand-forest hover:border-primary transition-colors">{item.label}</button>)}</div></div>
+    :dashboardView;
+
+  return (
+    <DashboardShell
+      user={user}
+      route={route}
+      go={go}
+      navGroups={navGroups}
+      mobileTabs={mobileTabs}
+      notifications={notifications}
+      unreadCount={unread}
+      onMarkAllRead={markAllRead}
+      onLogout={logout}
+      pageTitle={pageTitle}
+      canOpenProfile={canOpenProfile}
+    >
+      {profilesData.error&&<div className="card mb-4 border-red-200 bg-red-50 text-red-800 font-semibold" role="alert">{profilesData.error}</div>}
+      <Suspense fallback={<LoadState/>}>{page}</Suspense>
+    </DashboardShell>
+  );
 }

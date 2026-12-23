@@ -1,14 +1,15 @@
 import { Router } from 'express';
-import { all,get,insert,update } from '../db.js';
-import { auth,canAccessElderly,canManageElderly,caregiverOf,elderlyUserId,familyUserIds,isStaff,notifyRoles,notifyUsers,pick,requireFields,roles,scopeRows,wrap,audit } from '../shared.js';
+import { all,get,insert,mapByIds,update } from '../db.js';
+import { auth,canAccessElderly,canManageElderly,caregiverOf,elderlyUserId,familyUserIds,isStaff,notifyRoles,notifyUsers,pick,requireFields,roles,scopedAll,wrap,audit } from '../shared.js';
 const r=Router(); r.use(auth);
 const STATUSES=['Submitted','Assigned','In Progress','Completed','Cancelled'];
 async function enrich(t){ const p=await get('elderly_profiles',t.elderly_id); const eu=p?await get('users',p.user_id):null; return {...t,elderly_name:eu?.name||''}; }
+async function enrichAll(rows){ const profiles=await mapByIds('elderly_profiles',rows.map(t=>t.elderly_id)); const users=await mapByIds('users',[...profiles.values()].map(p=>p.user_id)); return rows.map(t=>{ const p=profiles.get(t.elderly_id); const eu=p?users.get(p.user_id):null; return {...t,elderly_name:eu?.name||''}; }); }
 r.get('/transport',wrap(async(req,res)=>{
-  let rows=await all('transport_requests');
-  if(req.user.role==='caregiver'){ const cg=await caregiverOf(req.user); rows=cg?rows.filter(x=>x.assigned_caregiver_id===cg.id):[]; }
-  else rows=await scopeRows(req.user,rows);
-  res.json({trips:await Promise.all(rows.map(enrich))});
+  let rows;
+  if(req.user.role==='caregiver'){ const cg=await caregiverOf(req.user); rows=cg?await all('transport_requests',{assigned_caregiver_id:cg.id}):[]; }
+  else rows=await scopedAll(req.user,'transport_requests');
+  res.json({trips:await enrichAll(rows)});
 }));
 r.post('/transport',roles('elderly','family','admin','coordinator'),wrap(async(req,res)=>{ const err=requireFields(req.body,['elderly_id','destination','travel_date','travel_time']); if(err)return res.status(400).json({error:err}); if(!await canManageElderly(req.user,req.body.elderly_id))return res.status(403).json({error:'Not allowed'}); const t=await insert('transport_requests',{...pick(req.body,['elderly_id','destination','pickup_location','travel_date','travel_time','notes']),requested_by:req.user.id,status:'Submitted'}); await notifyRoles(['coordinator','admin'],'transport','New transport request',`Trip to ${t.destination} on ${t.travel_date} at ${t.travel_time}.`,'transport_requests',t.id); await audit(req.user.id,'create','transport_requests',t.id,'Transport requested'); res.status(201).json({trip:await enrich(t)}); }));
 // Staff assign and manage trips. An assigned caregiver may update only the status/notes of their own trip.

@@ -63,7 +63,7 @@ check('caregiver details include caregiver profile',!!(await admin.call(`/api/au
 // ---------- Create users (incl. privileged roles) ----------
 const coordEmail=`new-coord-${uniq}@t.local`;
 const created=await admin.call('/api/auth/users','POST',{name:'New Coordinator',email:coordEmail,role:'coordinator',phone:'0300'});
-check('admin creates a coordinator (201 + one-time setup code)',created.status===201&&/^[A-Z0-9]{8}$/.test(created.data.setup_code||''));
+check('admin creates a coordinator (201 + one-time setup code)',created.status===201&&/^\d{6}$/.test(created.data.setup_code||''));
 check('duplicate email rejected',(await admin.call('/api/auth/users','POST',{name:'Dup',email:coordEmail,role:'family'})).status===409);
 check('new user cannot log in before setting a password',(await new Client().call('/api/auth/login','POST',{email:coordEmail,password:'anything123'})).status===401);
 check('new user sets password with setup code',(await anon.call('/api/auth/reset-password','POST',{email:coordEmail,reset_code:created.data.setup_code,password:'coordpass123'})).status===200);
@@ -133,7 +133,7 @@ check('dashboard: elderly profiles match profiles list',d.elderly_profiles===(aw
 const reqs=(await admin.call('/api/requests')).data.requests;
 check('dashboard: pending requests = Submitted',d.requests.pending===reqs.filter(r=>r.status==='Submitted').length);
 check('dashboard: active requests = Assigned + In Progress',d.requests.active===reqs.filter(r=>['Assigned','In Progress'].includes(r.status)).length);
-check('dashboard: active emergencies match alert list',d.emergencies.active===(await admin.call('/api/emergency')).data.alerts.filter(a=>a.status==='Active').length);
+check('dashboard: active emergencies match alert list',d.emergencies.active===(await admin.call('/api/emergency')).data.alerts.filter(a=>['Active','New','Acknowledged','Assigned','Responding'].includes(a.status)).length);
 check('dashboard: 14 days of registrations, newest today',d.registrations_by_day.length===14&&d.registrations_by_day[13].date===new Date().toISOString().slice(0,10)&&d.registrations_by_day[13].count>=2);
 check('dashboard: recent registrations newest first',d.recent_registrations[0].created_at>=d.recent_registrations.at(-1).created_at&&d.recent_registrations.some(u=>u.email===a2Email));
 check('dashboard: recent activity from audit log',d.recent_activity.length>0&&!!d.recent_activity[0].action);

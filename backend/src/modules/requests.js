@@ -1,20 +1,26 @@
 import { Router } from 'express';
-import { all,get,insert,one,update } from '../db.js';
-import { auth,canAccessElderly,canManageElderly,caregiverOf,elderlyUserId,familyUserIds,isStaff,notifyRoles,notifyUsers,pick,requireFields,roles,scopeRows,wrap,audit } from '../shared.js';
+import { all,get,insert,mapByIds,one,update } from '../db.js';
+import { auth,canAccessElderly,canManageElderly,caregiverOf,elderlyUserId,familyUserIds,isStaff,notifyRoles,notifyUsers,pick,requireFields,roles,scopedAll,wrap,audit } from '../shared.js';
 const r=Router(); r.use(auth);
 const PRIORITIES=['low','normal','high','urgent'];
 async function enrich(req){ const p=await get('elderly_profiles',req.elderly_id); const eu=p?await get('users',p.user_id):null; let cg=null,cgu=null; if(req.assigned_caregiver_id){cg=await get('caregivers',req.assigned_caregiver_id); if(cg)cgu=await get('users',cg.user_id);} return {...req,elderly_name:eu?.name||'',caregiver_name:cgu?.name||''}; }
+// List version of enrich(): same output, but looks up profiles/caregivers/users in batches.
+async function enrichAll(rows){
+  const [profiles,cgs]=await Promise.all([mapByIds('elderly_profiles',rows.map(x=>x.elderly_id)),mapByIds('caregivers',rows.map(x=>x.assigned_caregiver_id))]);
+  const users=await mapByIds('users',[...[...profiles.values()].map(p=>p.user_id),...[...cgs.values()].map(c=>c.user_id)]);
+  return rows.map(x=>{ const p=profiles.get(x.elderly_id); const eu=p?users.get(p.user_id):null; const cg=x.assigned_caregiver_id?cgs.get(x.assigned_caregiver_id):null; const cgu=cg?users.get(cg.user_id):null; return {...x,elderly_name:eu?.name||'',caregiver_name:cgu?.name||''}; });
+}
 // Caregivers see only requests assigned to them; elderly/family only their linked profiles.
 async function canReadRequest(user,row){
   if(user.role==='caregiver'){ const cg=await caregiverOf(user); return !!cg&&row.assigned_caregiver_id===cg.id; }
   return canAccessElderly(user,row.elderly_id);
 }
 r.get('/requests',wrap(async(req,res)=>{
-  let rows=await all('assistance_requests');
-  if(req.user.role==='caregiver'){ const cg=await caregiverOf(req.user); rows=cg?rows.filter(x=>x.assigned_caregiver_id===cg.id):[]; }
-  else rows=await scopeRows(req.user,rows);
+  let rows;
+  if(req.user.role==='caregiver'){ const cg=await caregiverOf(req.user); rows=cg?await all('assistance_requests',{assigned_caregiver_id:cg.id}):[]; }
+  else rows=await scopedAll(req.user,'assistance_requests');
   if(req.query.status)rows=rows.filter(x=>x.status===req.query.status);
-  res.json({requests:await Promise.all(rows.map(enrich))});
+  res.json({requests:await enrichAll(rows)});
 }));
 r.get('/requests/:id',wrap(async(req,res)=>{ const row=await get('assistance_requests',req.params.id); if(!row)return res.status(404).json({error:'Request not found'}); if(!await canReadRequest(req.user,row))return res.status(403).json({error:'Not allowed'}); res.json({request:await enrich(row)}); }));
 r.post('/requests',roles('elderly','family','admin','coordinator'),wrap(async(req,res)=>{

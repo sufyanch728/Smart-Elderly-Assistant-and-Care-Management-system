@@ -271,3 +271,21 @@ only in `backend/.env`; the frontend has no Supabase client or keys.
   or replace professional emergency services.
 - Demo passwords and the default JWT secret are for local demo only — change them
   before any real deployment.
+
+## Stages F, G & H Additions
+
+- **Stage F (Emergency Response & Advanced Notifications):** Emergency Command Center, validated status workflow (`New`, `Acknowledged`, `Assigned`, `Responding`, `Resolved`, `Closed`, `Cancelled`), caregiver accept/decline with required reason, configurable escalation rules & logs, notification deduplication, email preference controls, honest delivery tracking (`accepted_by_provider` vs `delivered`), and retry handling (`database/migrations/005_emergency_and_notifications.sql`).
+- **Stage G (Analytics & Advanced Reporting):** Live analytics API with date/category/role/status filters, accessible charts (bar, column, donut, line trend + table toggles), care quality operational indicators, PDF/Excel (`.xlsx`)/CSV exports with formula-injection protection and role-scoped access, and export history (`database/migrations/006_reports_history.sql`).
+- **Stage H (Production Readiness):** Structured secret-scrubbing logger, request IDs, hardened security headers, graceful shutdown, `/api/health/ready`, Vite bundle chunking, Docker multi-stage Dockerfile, `docker-compose.yml`, and Nginx HTTPS template (`deploy/nginx.conf`).
+
+## Documentation Suite
+
+- [Installation Guide](docs/INSTALLATION.md)
+- [Environment Configuration](docs/ENVIRONMENT.md)
+- [Database Migrations](docs/DATABASE_MIGRATIONS.md)
+- [Backup & Restoration](docs/BACKUP_AND_RESTORATION.md)
+- [API Reference](docs/API_REFERENCE.md)
+- [Roles & Permissions](docs/ROLES_AND_PERMISSIONS.md)
+- [Deployment Guide](docs/DEPLOYMENT_GUIDE.md)
+- [System Architecture](docs/ARCHITECTURE.md)
+- [Troubleshooting Guide](docs/TROUBLESHOOTING.md)
