@@ -1,5 +1,6 @@
 import React from 'react';
 import { Icon } from './Icons.jsx';
+import { splitAppointments } from '../time.js';
 
 export const ROLES = ['admin', 'coordinator', 'caregiver', 'family', 'elderly'];
 
@@ -58,11 +59,10 @@ export function fmtTime12(timeStr) {
   return `${h}:${min} ${ampm}`;
 }
 
+// Upcoming (not cancelled/completed, not yet past) appointments, soonest first. "Now" is
+// Asia/Karachi time on every device, matching the API's scheduling rules.
 export function sortUpcomingAppointments(appointments = []) {
-  const today = todayIso();
-  return [...appointments]
-    .filter((a) => a.status !== 'Cancelled' && a.status !== 'Completed' && (!a.appointment_date || a.appointment_date >= today))
-    .sort((a, b) => `${a.appointment_date || ''} ${a.appointment_time || ''}`.localeCompare(`${b.appointment_date || ''} ${b.appointment_time || ''}`));
+  return splitAppointments(appointments).upcoming;
 }
 
 export function RoleBadge({ role }) {

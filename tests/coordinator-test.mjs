@@ -75,8 +75,9 @@ check('Coordinator nav includes dashboard, requests, tasks, emergency, complaint
   ['dashboard', 'requests', 'tasks', 'emergency', 'complaints', 'analytics', 'admin'].every((id) =>
     new RegExp(`id:'${id}'[^\\n]*'coordinator'`).test(appSrc)
   ));
-check('Coordinator nav hides admin-only users & audit pages',
-  /id:'users'[^\n]*roles:\['admin'\]/.test(appSrc) &&
+// Stage H: coordinators open Users & Approvals (read-only list + caregiver approvals); audit log stays admin-only.
+check('Coordinator nav shows Users & Approvals but hides the admin-only audit page',
+  /id:'users'[^\n]*roles:\['admin','coordinator'\]/.test(appSrc) &&
   /id:'audit'[^\n]*roles:\['admin'\]/.test(appSrc));
 const mobileTabsSection = (appSrc.match(/const mobileTabsByRole=\{[\s\S]*?\n  \};/) || [''])[0];
 const coordMobileTabsBlock = (mobileTabsSection.match(/coordinator:\[[\s\S]*?\],/) || [''])[0];
@@ -93,8 +94,9 @@ check('CoordinatorDashboard exports named and default component without linking 
 check('Admin CreateUser and UserDetail dropdowns include coordinator',
   /const ROLES=\['admin','coordinator','caregiver','family','elderly'\]/.test(adminSrc) &&
   adminSrc.includes("ROLES.map(r=>({value:r,label:ROLE_LABEL[r]}))"));
-check('Public AuthPage registration does NOT offer coordinator',
-  !/value:\s*'coordinator'/.test(authPageSrc));
+// Stage H: coordinators may self-register; the account stays pending until an admin approves it.
+check('Public AuthPage registration offers coordinator (pending admin approval)',
+  /value:\s*'coordinator'/.test(authPageSrc) && /approved by an administrator/.test(authPageSrc));
 
 // 4. Coordinator dashboard API access (requests, tasks, caregivers, emergency, transport, complaints, reports)
 const [reqs, tasks, cgs, emg, trips, cmp, cmpAnalytics, repSummary, repAnalytics] = await Promise.all([
@@ -168,9 +170,10 @@ check('caregiver cannot view operational analytics (403)', (await caregiver.call
 check('caregiver cannot list users (403)', (await caregiver.call('/api/auth/users')).status === 403);
 check('caregiver cannot read audit logs (403)', (await caregiver.call('/api/audit-logs')).status === 403);
 
-// 9. Public users cannot self-register as coordinator
+// 9. Public coordinator registration is accepted but stays pending until an admin approves it
 const pubCoord = await anon.call('/api/auth/register', 'POST', { name: 'Public Coord', email: `pub-coord-${uniq}@test.local`, password: 'StrongPassword123!', role: 'coordinator' });
-check('public self-registration as coordinator rejected (403)', pubCoord.status === 403, pubCoord.text);
+check('public coordinator registration is pending approval (201)', pubCoord.status === 201 && pubCoord.data.user?.status === 'pending_approval', pubCoord.text);
+check('pending coordinator cannot sign in (403)', (await anon.call('/api/auth/login', 'POST', { email: `pub-coord-${uniq}@test.local`, password: 'StrongPassword123!' })).status === 403);
 
 console.log(`\nCOORDINATOR TESTS: ${pass} passed, ${fail} failed, ${pass + fail} total`);
 process.exit(fail ? 1 : 0);

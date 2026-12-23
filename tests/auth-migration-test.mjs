@@ -97,6 +97,16 @@ const cgVer = await anon.call('/api/auth/verify-email', 'POST', { email: cgEmail
 check('caregiver email verified but remains pending approval', cgVer.status === 200 && /approval/i.test(cgVer.data.message || ''));
 check('unapproved caregiver still blocked from login after verifying email', (await client().call('/api/auth/login', 'POST', { email: cgEmail, password: 'Password123!' })).status === 403);
 
+// 6b. Stage H: coordinator self-registration keeps email verification AND needs administrator approval.
+const coEmail = 'verify-coord@test.local';
+const coReg = await anon.call('/api/auth/register', 'POST', { name: 'Verify Coord', email: coEmail, password: 'Password123!', role: 'coordinator' });
+check('coordinator registration requires email verification and is pending', coReg.status === 201 && coReg.data.requires_email_verification === true && coReg.data.user?.status === 'pending_approval' && /administrator approval/.test(coReg.data.message || ''), coReg.data);
+const coOtp = latestOtp('signup', coEmail);
+if (coOtp) seenOtps.push(coOtp);
+const coVer = await anon.call('/api/auth/verify-email', 'POST', { email: coEmail, token: coOtp });
+check('coordinator email verified but still waiting for administrator approval', coVer.status === 200 && /administrator approval/i.test(coVer.data.message || ''), coVer.data);
+check('verified but unapproved coordinator blocked from login', (await client().call('/api/auth/login', 'POST', { email: coEmail, password: 'Password123!' })).status === 403);
+
 // 7. Duplicate email rejected cleanly (case-insensitive).
 check('duplicate case-variant registration rejected with 409', (await anon.call('/api/auth/register', 'POST', { name: 'Dup', email: uEmail.toUpperCase(), password: 'Password123!', role: 'family' })).status === 409);
 

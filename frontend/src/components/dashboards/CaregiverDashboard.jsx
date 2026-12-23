@@ -431,15 +431,16 @@ export function CaregiverDashboard({ user, go }) {
             title="Upcoming Assignments"
             subtitle="Appointments & assigned transport"
             icon="calendar"
+            action={<TextActionLink onClick={() => go('appointments')}>All reminders</TextActionLink>}
           >
             {upcomingAppts.length || activeTrips.length ? (
               <ul className="divide-y divide-brand-border/60">
                 {upcomingAppts.slice(0, 3).map((a) => (
                   <li key={`a-${a.id}`} className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-sm font-bold text-brand-forest truncate">{a.provider}</p>
+                      <p className="text-sm font-bold text-brand-forest truncate">{a.provider}{a.elderly_name ? ` · ${a.elderly_name}` : ''}</p>
                       <p className="text-xs text-brand-muted">
-                        {fmtShortDate(a.appointment_date)} at {fmtTime12(a.appointment_time)}
+                        {fmtShortDate(a.appointment_date)} at {fmtTime12(a.appointment_time)}{a.reason ? ` · ${a.reason}` : ''}
                       </p>
                     </div>
                     <Badge>{a.status}</Badge>

@@ -13,6 +13,7 @@ import {
   useToast,
 } from '../../ui.jsx';
 import { Icon } from '../Icons.jsx';
+import { countdownLabel } from '../../time.js';
 import {
   ActiveEmergencyBanner,
   EmptyState,
@@ -373,7 +374,7 @@ export function ElderlyDashboard({ user, go, profiles = [], onNotificationsChang
             title="Upcoming Appointments"
             subtitle="Doctor visits and checkups"
             icon="calendar"
-            action={<TextActionLink onClick={() => go('appointments')}>See calendar</TextActionLink>}
+            action={<TextActionLink onClick={() => go('appointments')}>All reminders</TextActionLink>}
           >
             {appts.error ? (
               <ErrorState error={appts.error} onRetry={appts.reload} />
@@ -399,6 +400,9 @@ export function ElderlyDashboard({ user, go, profiles = [], onNotificationsChang
                         <p className="text-sm text-brand-muted">
                           {a.reason || 'Medical appointment'}
                         </p>
+                        {countdownLabel(a.appointment_date, a.appointment_time) && (
+                          <span className="inline-block mt-1 rounded-full bg-brand-mint/70 px-2.5 py-0.5 text-xs font-bold text-brand-forest">{countdownLabel(a.appointment_date, a.appointment_time)}</span>
+                        )}
                         {a.location && (
                           <p className="text-sm text-brand-muted inline-flex items-center gap-1 mt-0.5">
                             <Icon name="mapPin" className="w-3.5 h-3.5 text-primary" /> {a.location}
@@ -415,12 +419,7 @@ export function ElderlyDashboard({ user, go, profiles = [], onNotificationsChang
                 compact
                 icon="calendar"
                 title="No upcoming appointments"
-                description="Scheduled clinic or doctor visits will appear here."
-                action={
-                  <button type="button" className="btn-light btn-small" onClick={() => go('appointments')}>
-                    Book appointment
-                  </button>
-                }
+                description="Your clinic or doctor visits will appear here as reminders once the care team adds them."
               />
             )}
           </SectionCard>
