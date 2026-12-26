@@ -8,7 +8,9 @@ export const Badge=({children})=><span className={`badge ${statusColor(children)
 export const Field=({label,textarea,options,...p})=><label className="block"><span className="label">{label}</span>{options?<select className="input" {...p}>{options.map(o=><option key={o.value??o} value={o.value??o}>{o.label??o}</option>)}</select>:textarea?<textarea className="input" rows="3" {...p}/>:<input className="input" {...p}/>}</label>;
 export function useData(path, deps=[]){ const [data,setData]=useState(null); const [error,setError]=useState(''); const [tick,setTick]=useState(0);
   useEffect(()=>{ if(!path){ setData(null); setError(''); return; } let live=true; setError(''); api(path).then(d=>{if(live)setData(d);}).catch(e=>{if(live)setError(e.message);}); return()=>{live=false;}; },[path,tick,...deps]);
-  return {data,error,loading:!!path&&!data&&!error,reload:()=>setTick(t=>t+1)}; }
+  // refresh(): fetch again and resolve with the new data (rejects on failure WITHOUT clearing what is shown).
+  const refresh=async()=>{ if(!path) return null; const d=await api(path); setData(d); setError(''); return d; };
+  return {data,error,loading:!!path&&!data&&!error,reload:()=>setTick(t=>t+1),refresh}; }
 export const LoadState=({error})=>error?<div className="card text-center text-red-700 font-bold py-8" role="alert">{error}</div>:<div className="card text-center text-slate-500 py-10" aria-busy="true">Loading…</div>;
 export const Empty=({text='No records yet.'})=><div className="card text-center text-slate-500 py-10">{text}</div>;
 export function Stat({label,value,icon}){return <div className="card"><div className="text-3xl">{icon}</div><div className="text-3xl font-black mt-1">{value??'—'}</div><div className="text-slate-500 font-semibold">{label}</div></div>;}

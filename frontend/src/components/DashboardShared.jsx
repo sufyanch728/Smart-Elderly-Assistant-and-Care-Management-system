@@ -12,11 +12,34 @@ export const ROLE_META = {
   admin: { label: 'Administrator', short: 'Admin', badge: 'bg-brand-forest text-white' },
 };
 
-export function greetingForHour() {
-  const h = new Date().getHours();
-  if (h < 12) return 'Good morning';
-  if (h < 17) return 'Good afternoon';
-  return 'Good evening';
+// Greeting from the user's own computer clock (browser local time zone, never a fixed zone).
+// Morning 05:00–11:59, Afternoon 12:00–16:59, Evening 17:00–20:59, Night 21:00–04:59.
+export function greetingForHour(date = new Date()) {
+  const h = date.getHours();
+  if (h >= 5 && h < 12) return 'Good Morning';
+  if (h >= 12 && h < 17) return 'Good Afternoon';
+  if (h >= 17 && h < 21) return 'Good Evening';
+  return 'Good Night';
+}
+
+// Current local time that re-renders the component every `intervalMs` (default 30 s), so the
+// greeting and "x min ago" labels stay correct while the page is open. The timer is cleared on unmount.
+export function useLocalNow(intervalMs = 30000) {
+  const [now, setNow] = React.useState(() => new Date());
+  React.useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), intervalMs);
+    return () => clearInterval(t);
+  }, [intervalMs]);
+  return now;
+}
+
+// Date + time in the user's local time zone and their locale's 12/24-hour preference,
+// e.g. "Dec 26, 2026, 8:48 PM" (en-US) or "26 Dec 2026, 20:48" (en-GB).
+export function fmtLocalDateTime(date) {
+  if (!date) return '—';
+  const d = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(d.getTime())) return '—';
+  return new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d);
 }
 
 export function getInitials(name = '') {
