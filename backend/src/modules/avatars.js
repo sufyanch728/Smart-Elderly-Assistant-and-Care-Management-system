@@ -59,12 +59,18 @@ const avatarLimit=rateLimit({ windowMs:15*60*1000, max:30 },req=>`avatar:${req.u
 r.get('/users/:id/avatar',auth,wrap(async(req,res)=>{
   const t=await target(req,res); if(!t) return;
   if(!await canViewAvatar(req.user,t)) return res.status(403).json({ error:'You do not have permission to view this picture.', code:'forbidden' });
+  // Unchanged picture: answer 304 before downloading the file from storage (access was checked above).
+  const etag=t.avatar_path?`"${avatarFields(t).avatar_version}"`:'';
+  if(etag&&req.headers['if-none-match']){
+    res.set({ 'Cache-Control':'private, no-cache', 'ETag':etag });
+    if(req.fresh) return res.status(304).end();
+    res.removeHeader('ETag'); res.set('Cache-Control','no-store');
+  }
   const buf=t.avatar_path?await readAvatar(t.avatar_path):null;
   if(!buf) return res.status(404).json({ error:'No profile picture', code:'no_avatar' });
   // Private and revalidated on every use (ETag), so a shared browser never shows a cached
   // picture to an account that is not allowed to see it.
-  res.set({ 'Content-Type':avatarContentType(t.avatar_path), 'Cache-Control':'private, no-cache', 'ETag':`"${avatarFields(t).avatar_version}"`, 'Content-Security-Policy':"default-src 'none'; sandbox", 'Content-Disposition':'inline' });
-  if(req.fresh) return res.status(304).end();
+  res.set({ 'Content-Type':avatarContentType(t.avatar_path), 'Cache-Control':'private, no-cache', 'ETag':etag, 'Content-Security-Policy':"default-src 'none'; sandbox", 'Content-Disposition':'inline' });
   res.send(buf);
 }));
 

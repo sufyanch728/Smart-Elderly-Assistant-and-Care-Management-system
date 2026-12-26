@@ -40,6 +40,10 @@ export async function revokeSessions(userId){
 }
 const deny=(res,status,code,error)=>{ clearSession(res); return res.status(status).json({ error, code }); };
 export const auth = wrap(async (req,res,next)=>{
+  // Every module router is mounted on /api and calls auth, so one request can pass through it up
+  // to 10 times. The session is checked against the database once per request, not once per router.
+  // req.user is only ever set below, after a successful check.
+  if(req.user) return next();
   const token=parseCookies(req.headers.cookie)[config.cookieName];
   if(!token) return res.status(401).json({ error:'Please log in.', code:'auth_required' });
   let payload;
