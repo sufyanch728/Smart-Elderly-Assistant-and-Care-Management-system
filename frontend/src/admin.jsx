@@ -1,6 +1,6 @@
 // Admin area: dashboard, user management and audit log. Every number comes from the API;
 // every permission is enforced by the backend (the UI only hides controls a role cannot use).
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { api, post, patch } from './api.js';
 import { Badge, Field, useData, Skeleton, SkeletonRows, ErrorState, Modal, ConfirmDialog, useToast, Pagination, fmtDate, fmtDateTime, timeAgo } from './ui.jsx';
 import { Icon } from './components/Icons.jsx';
@@ -17,7 +17,9 @@ import {
   KpiCard,
   SectionCard,
   TextActionLink,
+  fmtLocalDateTime,
   greetingForHour,
+  useLocalNow,
 } from './components/DashboardShared.jsx';
 
 const ROLES=['admin','coordinator','caregiver','family','elderly'];
@@ -41,7 +43,7 @@ function AppointmentOverview({list}){
 
 // ---------- Admin dashboard ----------
 export function AdminDashboard({user,go}){
-  const {data,error,reload}=useData('/api/reports/admin-dashboard');
+  const {data,error,refresh}=useData('/api/reports/admin-dashboard');
   const caregivers=useData('/api/caregivers');
   const health=useData('/api/health');
   const setup=useData('/api/auth/setup-status');
@@ -49,8 +51,25 @@ export function AdminDashboard({user,go}){
   const appts=useData('/api/appointments');
   const d=data?.dashboard;
   const ca=complaints.data?.analytics;
+  const now=useLocalNow(); // user's computer clock; re-renders every 30 s (greeting, "x min ago")
+  const [toastNode,toast]=useToast();
+  const [refreshing,setRefreshing]=useState(false);
+  const refreshingRef=useRef(false); // blocks a second refresh while one is running
+  const [refreshError,setRefreshError]=useState('');
+  const [updatedAt,setUpdatedAt]=useState(null); // local time of the last successful load
+  useEffect(()=>{ if(data&&!updatedAt) setUpdatedAt(new Date()); },[data,updatedAt]);
 
-  function refreshAll(){ reload(); caregivers.reload(); health.reload(); setup.reload(); complaints.reload(); }
+  // Re-fetch every figure on the page from the API. Old figures stay visible until the new ones arrive.
+  async function refreshAll(){
+    if(refreshingRef.current) return;
+    refreshingRef.current=true; setRefreshing(true); setRefreshError('');
+    try{
+      const results=await Promise.allSettled([refresh(),caregivers.refresh(),health.refresh(),setup.refresh(),complaints.refresh(),appts.refresh()]);
+      const failed=results.filter(r=>r.status==='rejected');
+      if(!failed.length){ setUpdatedAt(new Date()); toast('Dashboard refreshed.'); }
+      else{ const msg=failed[0].reason?.message||'Request failed'; setRefreshError(`Some figures could not be refreshed: ${msg.replace(/\.?$/,".")} The figures shown are from the last successful update.`); toast('Refresh failed. Please try again.','error'); }
+    } finally { refreshingRef.current=false; setRefreshing(false); }
+  }
 
   if(error) return <div className="space-y-5"><h2 className="text-2xl font-extrabold text-brand-forest">Administrator Dashboard</h2><ErrorState error={error} onRetry={refreshAll}/></div>;
   if(!d) return <div className="space-y-5" aria-busy="true">
@@ -71,18 +90,21 @@ export function AdminDashboard({user,go}){
   return <div className="space-y-6">
     <GreetingBanner
       role="admin"
-      title={`${greetingForHour()}, ${user.name}`}
-      meta={`Live figures · updated ${fmtDateTime(d.generated_at)}`}
+      title={`${greetingForHour(now)}, ${user.name}`}
+      meta={`Live figures · updated ${fmtLocalDateTime(updatedAt||now)} (${timeAgo(updatedAt||now)})`}
       subtitle="System-wide overview of user accounts, role distribution, caregiver readiness, requests, audit activity, and platform health."
       actions={<div className="flex flex-wrap gap-2.5">
         <button type="button" className="btn bg-white text-brand-forest hover:bg-brand-mint min-h-[44px] px-4 text-sm font-bold" onClick={()=>go('users')}>
           <Icon name="userPlus" className="w-4 h-4"/> Manage Users
         </button>
-        <button type="button" className="btn border border-white/25 bg-white/10 hover:bg-white/20 text-white min-h-[44px] px-4 text-sm font-bold" onClick={refreshAll}>
-          <Icon name="refresh" className="w-4 h-4"/> Refresh
+        <button type="button" className="btn border border-white/25 bg-white/10 hover:bg-white/20 text-white min-h-[44px] px-4 text-sm font-bold" onClick={refreshAll} disabled={refreshing} aria-busy={refreshing}>
+          <Icon name="refresh" className={`w-4 h-4${refreshing?' animate-spin':''}`}/> {refreshing?'Refreshing…':'Refresh'}
         </button>
       </div>}
     />
+
+    {toastNode}
+    {refreshError&&<p role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-900">{refreshError}</p>}
 
     <ActiveEmergencyBanner alerts={d.emergencies.recent_active.map(a=>({...a,status:'Active'}))} onOpen={()=>go('emergency')}/>
 

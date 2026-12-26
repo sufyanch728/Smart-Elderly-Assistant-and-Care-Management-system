@@ -27,10 +27,12 @@ import {
   fmtTime12,
   isEmergencyActive,
   greetingForHour,
+  useLocalNow,
   sortUpcomingAppointments,
 } from '../DashboardShared.jsx';
 
 export function FamilyDashboard({ user, go, profiles = [], onNotificationsChanged }) {
+  const now = useLocalNow(); // local computer clock, so the greeting changes while the page is open
   const [selectedId, setSelectedId] = useState('');
   const [sosOpen, setSosOpen] = useState(false);
   const [sosBusy, setSosBusy] = useState(false);
@@ -190,7 +192,7 @@ export function FamilyDashboard({ user, go, profiles = [], onNotificationsChange
 
       <GreetingBanner
         role="family"
-        title={`${greetingForHour()}, ${user.name}`}
+        title={`${greetingForHour(now)}, ${user.name}`}
         subtitle={
           profiles.length
             ? `Monitoring care for ${profiles.length} linked elderly profile${profiles.length === 1 ? '' : 's'}.`

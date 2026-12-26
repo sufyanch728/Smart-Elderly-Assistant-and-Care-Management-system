@@ -25,11 +25,13 @@ import {
   fmtShortDate,
   fmtTime12,
   greetingForHour,
+  useLocalNow,
   isEmergencyActive,
   sortUpcomingAppointments,
 } from '../DashboardShared.jsx';
 
 export function ElderlyDashboard({ user, go, profiles = [], onNotificationsChanged }) {
+  const now = useLocalNow(); // local computer clock, so the greeting changes while the page is open
   const reqs = useData('/api/requests');
   const meds = useData('/api/medications');
   const appts = useData('/api/appointments');
@@ -183,7 +185,7 @@ export function ElderlyDashboard({ user, go, profiles = [], onNotificationsChang
         large
         role="elderly"
         meta={todayLabel}
-        title={`${greetingForHour()}, ${user.name}`}
+        title={`${greetingForHour(now)}, ${user.name}`}
         subtitle="Everything you need for today is right here. Press Request Assistance for daily help, or Emergency SOS if you need urgent support."
       />
 

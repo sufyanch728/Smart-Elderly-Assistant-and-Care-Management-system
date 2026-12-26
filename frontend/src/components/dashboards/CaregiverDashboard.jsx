@@ -12,6 +12,7 @@ import {
   fmtShortDate,
   fmtTime12,
   greetingForHour,
+  useLocalNow,
   isToday,
   sortUpcomingAppointments,
   todayIso,
@@ -24,6 +25,7 @@ const AVAILABILITY_OPTIONS = [
 ];
 
 export function CaregiverDashboard({ user, go }) {
+  const now = useLocalNow(); // local computer clock, so the greeting changes while the page is open
   const tasks = useData('/api/tasks');
   const caregivers = useData('/api/caregivers');
   const appts = useData('/api/appointments');
@@ -148,7 +150,7 @@ export function CaregiverDashboard({ user, go }) {
       {/* Greeting + Live Availability Control */}
       <GreetingBanner
         role="caregiver"
-        title={`${greetingForHour()}, ${user.name}`}
+        title={`${greetingForHour(now)}, ${user.name}`}
         meta={myProfile?.specialization ? `Specialization: ${myProfile.specialization}` : undefined}
         subtitle="Manage your assigned care tasks, review today's schedule, and keep your availability up to date."
         actions={

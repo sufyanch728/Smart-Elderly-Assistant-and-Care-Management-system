@@ -17,10 +17,12 @@ import {
   fmtShortDate,
   fmtTime12,
   greetingForHour,
+  useLocalNow,
   isEmergencyActive,
 } from '../DashboardShared.jsx';
 
 export function CoordinatorDashboard({ user, go }) {
+  const now = useLocalNow(); // local computer clock, so the greeting changes while the page is open
   const reqs = useData('/api/requests');
   const tasks = useData('/api/tasks');
   const caregivers = useData('/api/caregivers');
@@ -170,7 +172,7 @@ export function CoordinatorDashboard({ user, go }) {
 
       <GreetingBanner
         role="coordinator"
-        title={`${greetingForHour()}, ${user.name}`}
+        title={`${greetingForHour(now)}, ${user.name}`}
         subtitle="Operations command center for request triage, caregiver dispatch, workload balance, and live emergencies."
         actions={
           <div className="flex flex-wrap gap-2.5">
