@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { patch, post } from '../api.js';
 import {
   Badge,
@@ -38,6 +38,7 @@ const ACTIVITY_LABELS = {
   action_taken: 'Action taken',
   internal_note: 'Internal note',
   info_requested: 'Information requested',
+  user_reply: 'Reply from elderly/family',
   resolved: 'Resolved',
   closed: 'Closed',
   rejected: 'Rejected',
@@ -50,6 +51,7 @@ const ACTIVITY_ICONS = {
   action_taken: 'checkCircle',
   internal_note: 'lock',
   info_requested: 'messageSquare',
+  user_reply: 'messageSquare',
   resolved: 'check',
   closed: 'shield',
   rejected: 'close',
@@ -124,7 +126,7 @@ function ActivityTimeline({ activities = [] }) {
             className={`relative z-10 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
               a.is_internal
                 ? 'bg-amber-50 border-amber-300 text-amber-900'
-                : a.activity_type === 'info_requested'
+                : a.activity_type === 'info_requested' || a.activity_type === 'user_reply'
                 ? 'bg-sky-50 border-sky-200 text-sky-900'
                 : a.activity_type === 'resolved' || a.activity_type === 'closed'
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
@@ -173,6 +175,7 @@ export function ComplaintBox({ user, go, profiles = [], onNotificationsChanged }
   const [selectedId, setSelectedId] = useState(null);
   const [submittedConfirmation, setSubmittedConfirmation] = useState(null);
   const [busy, setBusy] = useState(false);
+  const submittingRef = useRef(false); // blocks a second submit before React re-renders the disabled button
   const [formErr, setFormErr] = useState('');
   const [toastNode, toast] = useToast();
 
@@ -206,6 +209,7 @@ export function ComplaintBox({ user, go, profiles = [], onNotificationsChanged }
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (submittingRef.current) return;
     setFormErr('');
     if (!activeProfileId) {
       setFormErr('No linked elderly profile is available for this account.');
@@ -224,6 +228,7 @@ export function ComplaintBox({ user, go, profiles = [], onNotificationsChanged }
       return;
     }
 
+    submittingRef.current = true;
     setBusy(true);
     try {
       const d = await post('/api/complaints', {
@@ -250,6 +255,7 @@ export function ComplaintBox({ user, go, profiles = [], onNotificationsChanged }
     } catch (err) {
       setFormErr(err.message);
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   }
@@ -407,6 +413,11 @@ export function ComplaintBox({ user, go, profiles = [], onNotificationsChanged }
                     onChange={(e) => setForm((f) => ({ ...f, priority: e.target.value }))}
                   />
                 </div>
+                {activeCategory === 'Staff Behavior' && (
+                  <p className="text-sm font-semibold text-brand-forest bg-brand-canvas border border-brand-border rounded-lg px-3 py-2">
+                    Complaints about staff are seen and handled by administrators only.
+                  </p>
+                )}
 
                 <Field
                   label="Subject"
@@ -571,16 +582,48 @@ export function ComplaintBox({ user, go, profiles = [], onNotificationsChanged }
         <ComplaintUserDetailModal
           id={selectedId}
           onClose={() => setSelectedId(null)}
+          onChanged={() => complaints.reload()}
         />
       )}
     </div>
   );
 }
 
-function ComplaintUserDetailModal({ id, onClose }) {
+function ComplaintUserDetailModal({ id, onClose, onChanged }) {
   const { data, error, reload } = useData(`/api/complaints/${id}`);
   const c = data?.complaint;
   const activities = data?.activities || [];
+  const [reply, setReply] = useState('');
+  const [replyBusy, setReplyBusy] = useState(false);
+  const [replyMsg, setReplyMsg] = useState(null);
+  const replyingRef = useRef(false);
+  // The newest public entry is a staff question that has not been answered yet.
+  const lastPublic = [...activities].reverse().find((a) => !a.is_internal);
+  const awaitingReply = lastPublic?.activity_type === 'info_requested';
+
+  async function sendReply(e) {
+    e.preventDefault();
+    if (replyingRef.current) return;
+    if (reply.trim().length < 2) {
+      setReplyMsg({ tone: 'error', text: 'Please write your reply.' });
+      return;
+    }
+    replyingRef.current = true;
+    setReplyBusy(true);
+    setReplyMsg(null);
+    try {
+      await post(`/api/complaints/${c.id}/replies`, { message: reply.trim() });
+      setReply('');
+      setReplyMsg({ tone: 'success', text: 'Reply sent to the care team.' });
+      reload();
+      onChanged?.();
+    } catch (err) {
+      setReplyMsg({ tone: 'error', text: err.message });
+    } finally {
+      replyingRef.current = false;
+      setReplyBusy(false);
+    }
+  }
 
   return (
     <Modal wide title={c ? `Complaint ${c.complaint_reference}` : 'Complaint details'} onClose={onClose}>
@@ -642,6 +685,34 @@ function ComplaintUserDetailModal({ id, onClose }) {
             <h4 className="text-base font-extrabold text-brand-forest mb-3">Progress Timeline</h4>
             <ActivityTimeline activities={activities} />
           </section>
+
+          {c.status !== 'Closed' && (
+            <form onSubmit={sendReply} className={`rounded-xl border p-4 space-y-3 ${awaitingReply ? 'border-sky-300 bg-sky-50' : 'border-brand-border'}`}>
+              <label htmlFor={`complaint-reply-${c.id}`} className="block text-base font-extrabold text-brand-forest">
+                {awaitingReply ? 'The care team asked for more information — reply here' : 'Add more information'}
+              </label>
+              <textarea
+                id={`complaint-reply-${c.id}`}
+                className="input text-base"
+                rows="3"
+                maxLength={2000}
+                placeholder="Write your reply to the care team…"
+                value={reply}
+                onChange={(e) => setReply(e.target.value)}
+                disabled={replyBusy}
+              />
+              {replyMsg && (
+                <p role={replyMsg.tone === 'error' ? 'alert' : 'status'} className={`text-sm font-semibold ${replyMsg.tone === 'error' ? 'text-red-800' : 'text-emerald-800'}`}>
+                  {replyMsg.text}
+                </p>
+              )}
+              <div className="flex justify-end">
+                <button type="submit" disabled={replyBusy || !reply.trim()} className="btn-primary min-h-[44px]">
+                  {replyBusy ? 'Sending…' : 'Send reply'}
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       )}
     </Modal>
@@ -978,6 +1049,13 @@ function ComplaintStaffModal({ id, staffList, isAdmin, onClose, onChanged, toast
 
   async function saveChanges(e) {
     e.preventDefault();
+    const decidingNow =
+      status !== c.status &&
+      (['Resolved', 'Rejected'].includes(status) || (status === 'Closed' && !['Resolved', 'Rejected'].includes(c.status)));
+    if (decidingNow && resolution.trim().length < 5) {
+      toast(`Please write a resolution summary or reason before marking this complaint ${status}. The elderly person and family will see it.`, 'error');
+      return;
+    }
     setSaving(true);
     try {
       await patch(`/api/complaints/${c.id}`, {
@@ -1031,6 +1109,7 @@ function ComplaintStaffModal({ id, staffList, isAdmin, onClose, onChanged, toast
             <Badge>{c.status}</Badge>
             <PriorityBadge priority={c.priority} />
             <span className="badge bg-brand-canvas border border-brand-border text-brand-forest">{c.category}</span>
+            {c.admin_only && <span className="badge bg-amber-100 border border-amber-300 text-amber-950">Admin only</span>}
           </div>
 
           <ComplaintStepper status={c.status} />
@@ -1065,7 +1144,9 @@ function ComplaintStaffModal({ id, staffList, isAdmin, onClose, onChanged, toast
                 label="Assign to staff"
                 options={[
                   { value: '', label: 'Unassigned' },
-                  ...staffList.map((s) => ({ value: s.id, label: `${s.name} (${s.role})` })),
+                  ...staffList
+                    .filter((s) => !c.admin_only || s.role === 'admin')
+                    .map((s) => ({ value: s.id, label: `${s.name} (${s.role})` })),
                 ]}
                 value={assignedTo}
                 onChange={(e) => setAssignedTo(e.target.value)}
@@ -1073,7 +1154,7 @@ function ComplaintStaffModal({ id, staffList, isAdmin, onClose, onChanged, toast
             </div>
 
             <Field
-              label="Resolution summary (visible to elderly/family when resolved or rejected)"
+              label="Resolution summary / reason (required to resolve, reject or close; shown to elderly/family only after that)"
               textarea
               rows="3"
               placeholder="Summarize findings and resolution steps taken…"

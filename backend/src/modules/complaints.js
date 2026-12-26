@@ -46,6 +46,20 @@ const STATUS_TRANSITIONS = {
 const COMPLAINT_ROLES = ['elderly', 'family', 'coordinator', 'admin'];
 const STAFF_ROLES = ['coordinator', 'admin'];
 
+// Complaints about staff conduct (coordinators, administrators, support staff) are handled by
+// administrators only, so a coordinator can never read or manage a complaint made about them.
+export const ADMIN_ONLY_CATEGORY = 'Staff Behavior';
+export function isAdminOnlyComplaint(c) {
+  return String(c?.category || '').trim().toLowerCase() === ADMIN_ONLY_CATEGORY.toLowerCase();
+}
+// Staff visibility: admins see everything; coordinators see everything except admin-only complaints.
+function staffCanSee(user, c) {
+  return user.role === 'admin' || !isAdminOnlyComplaint(c);
+}
+// The resolution summary is a draft until the complaint is decided; elderly/family see it only then.
+const DECIDED_STATUSES = ['Resolved', 'Rejected', 'Closed'];
+const MIN_REASON_LENGTH = 5;
+
 function generateReference() {
   const day = new Date().toISOString().slice(0, 10).replaceAll('-', '');
   const rand = crypto.randomBytes(3).toString('hex').toUpperCase();
@@ -87,7 +101,7 @@ async function notifyOnce(userIds, type, title, message, refType, refId) {
 }
 
 async function canReadComplaint(user, complaint) {
-  if (isStaff(user)) return true;
+  if (isStaff(user)) return staffCanSee(user, complaint);
   if (!['elderly', 'family'].includes(user.role)) return false;
   if (complaint.submitted_by === user.id) return true;
   const ctx = await elderlyContext(user);
@@ -127,6 +141,7 @@ async function enrichComplaint(c, viewer, userMap = null, profileMap = null) {
     assigned_to_name: assignee?.name || '',
     assigned_to_role: assignee?.role || '',
     resolution_summary: c.resolution_summary || '',
+    admin_only: isAdminOnlyComplaint(c),
     resolved_at: c.resolved_at || null,
     created_at: c.created_at,
     updated_at: c.updated_at,
@@ -135,6 +150,13 @@ async function enrichComplaint(c, viewer, userMap = null, profileMap = null) {
   if (isStaff(viewer)) {
     const acts = await all('complaint_activities', { complaint_id: c.id });
     base.internal_notes_count = acts.filter((a) => a.is_internal === 'true').length;
+  } else {
+    // Elderly/family see "Care Team", never the individual staff member.
+    base.assigned_to = '';
+    base.assigned_to_name = assignee ? 'Care Team' : '';
+    base.assigned_to_role = '';
+    // Draft findings stay hidden until the complaint is resolved, rejected or closed.
+    if (!DECIDED_STATUSES.includes(c.status)) base.resolution_summary = '';
   }
 
   return base;
@@ -173,6 +195,9 @@ r.patch('/complaint-categories/:id', roles('admin'), wrap(async (req, res) => {
   if (req.body.name !== undefined) {
     const name = String(req.body.name).trim().slice(0, 80);
     if (!name) return res.status(400).json({ error: 'Category name cannot be empty' });
+    if (isAdminOnlyComplaint({ category: old.name }) && !isAdminOnlyComplaint({ category: name })) {
+      return res.status(400).json({ error: `The "${ADMIN_ONLY_CATEGORY}" category keeps staff complaints admin-only, so it cannot be renamed.` });
+    }
     patch.name = name;
   }
   if (req.body.description !== undefined) patch.description = String(req.body.description).trim().slice(0, 300);
@@ -241,6 +266,8 @@ r.get('/complaints', roles(...COMPLAINT_ROLES), wrap(async (req, res) => {
   if (!isStaff(req.user)) {
     const ctx = (await elderlyContext(req.user)) || [];
     rows = rows.filter((c) => c.submitted_by === req.user.id || ctx.includes(c.elderly_profile_id));
+  } else {
+    rows = rows.filter((c) => staffCanSee(req.user, c));
   }
 
   if (req.query.status) rows = rows.filter((c) => c.status === req.query.status);
@@ -286,7 +313,7 @@ r.get('/complaints/:id', roles(...COMPLAINT_ROLES), wrap(async (req, res) => {
   const c = await get('complaints', req.params.id);
   if (!c) return res.status(404).json({ error: 'Complaint not found' });
   if (!(await canReadComplaint(req.user, c))) {
-    await audit(req.user.id, 'authorization_denied', 'complaints', c.id, { role: req.user.role, reason: 'read_unowned_complaint' });
+    await audit(req.user.id, 'authorization_denied', 'complaints', c.id, { role: req.user.role, reason: isStaff(req.user) ? 'admin_only_complaint' : 'read_unowned_complaint' });
     return res.status(403).json({ error: 'You do not have permission to view this complaint' });
   }
 
@@ -311,7 +338,8 @@ r.get('/complaints/:id', roles(...COMPLAINT_ROLES), wrap(async (req, res) => {
       is_internal: a.is_internal === 'true',
       previous_status: a.previous_status || '',
       new_status: a.new_status || '',
-      message: a.message,
+      // Older "assigned" entries name the staff member; elderly/family see only "the care team".
+      message: !isStaff(req.user) && a.activity_type === 'assigned' ? 'Complaint assigned to the care team.' : a.message,
       actor_name: isStaff(req.user)
         ? userMap[a.actor_id]?.name || 'System'
         : a.actor_id === req.user.id
@@ -390,6 +418,41 @@ r.post('/complaints', roles(...COMPLAINT_ROLES), wrap(async (req, res) => {
     relatedAppointmentId = ra.id;
   }
 
+  // Double-click / double-submit guard: the same person sending the same complaint again
+  // within 2 minutes is refused instead of creating a duplicate.
+  const submitKey = crypto.createHash('sha256').update(`${req.user.id}|${elderlyProfileId}|${subject}|${description}`).digest('hex');
+  if (inFlightSubmissions.has(submitKey)) {
+    return res.status(409).json({ error: 'This complaint is already being sent. Please wait a moment.', code: 'duplicate_complaint' });
+  }
+  inFlightSubmissions.add(submitKey);
+  try {
+    return await createComplaint(req, res, { elderlyProfileId, category, subject, description, priority, relatedRequestId, relatedAppointmentId });
+  } finally {
+    inFlightSubmissions.delete(submitKey);
+  }
+}));
+
+// Requests that are being saved right now (same user + same text), so two simultaneous clicks
+// cannot both pass the duplicate check before either is written.
+const inFlightSubmissions = new Set();
+
+async function createComplaint(req, res, { elderlyProfileId, category, subject, description, priority, relatedRequestId, relatedAppointmentId }) {
+  const recentCutoff = Date.now() - 2 * 60 * 1000;
+  const dup = (await all('complaints', { submitted_by: req.user.id })).find(
+    (x) =>
+      x.elderly_profile_id === elderlyProfileId &&
+      String(x.subject || '').trim() === subject &&
+      String(x.description || '').trim() === description &&
+      Date.parse(x.created_at || '') >= recentCutoff
+  );
+  if (dup) {
+    return res.status(409).json({
+      error: `This complaint was already sent (reference ${dup.complaint_reference}).`,
+      code: 'duplicate_complaint',
+      complaint_reference: dup.complaint_reference,
+    });
+  }
+
   const complaintRef = await uniqueReference();
   const complaint = await insert('complaints', {
     complaint_reference: complaintRef,
@@ -419,7 +482,7 @@ r.post('/complaints', roles(...COMPLAINT_ROLES), wrap(async (req, res) => {
 
   // Notify submitter confirmation + active coordinators/admins (deduplicated)
   const staffIds = (await all('users'))
-    .filter((u) => STAFF_ROLES.includes(u.role) && u.status === 'active')
+    .filter((u) => STAFF_ROLES.includes(u.role) && u.status === 'active' && staffCanSee(u, complaint))
     .map((u) => u.id);
 
   await notifyOnce(
@@ -445,13 +508,17 @@ r.post('/complaints', roles(...COMPLAINT_ROLES), wrap(async (req, res) => {
     priority,
   });
 
-  res.status(201).json({ complaint: await enrichComplaint(complaint, req.user) });
-}));
+  return res.status(201).json({ complaint: await enrichComplaint(complaint, req.user) });
+}
 
 // ---------- Manage complaint: assign, update status, priority, resolution (coordinator & admin only) ----------
 r.patch('/complaints/:id', roles(...STAFF_ROLES), wrap(async (req, res) => {
   const c = await get('complaints', req.params.id);
   if (!c) return res.status(404).json({ error: 'Complaint not found' });
+  if (!staffCanSee(req.user, c)) {
+    await audit(req.user.id, 'authorization_denied', 'complaints', c.id, { role: req.user.role, reason: 'admin_only_complaint' });
+    return res.status(403).json({ error: 'Complaints about staff conduct are handled by administrators only' });
+  }
 
   const patchData = {};
   const activityLogs = [];
@@ -490,6 +557,9 @@ r.patch('/complaints/:id', roles(...STAFF_ROLES), wrap(async (req, res) => {
       if (!staff || !STAFF_ROLES.includes(staff.role) || staff.status !== 'active') {
         return res.status(400).json({ error: 'Assignee must be an active coordinator or administrator' });
       }
+      if (!staffCanSee(staff, c)) {
+        return res.status(400).json({ error: 'Complaints about staff conduct can only be assigned to an administrator' });
+      }
       newAssignee = staff;
     }
     if ((targetId || '') !== (c.assigned_to || '')) {
@@ -499,6 +569,20 @@ r.patch('/complaints/:id', roles(...STAFF_ROLES), wrap(async (req, res) => {
 
   if (req.body.resolution_summary !== undefined) {
     patchData.resolution_summary = String(req.body.resolution_summary).trim().slice(0, 3000);
+  }
+
+  // Resolving, rejecting, or closing an undecided complaint needs a reason the elderly person can read.
+  if (patchData.status) {
+    const needsReason =
+      ['Resolved', 'Rejected'].includes(patchData.status) ||
+      (patchData.status === 'Closed' && !['Resolved', 'Rejected'].includes(c.status));
+    const reason = patchData.resolution_summary !== undefined ? patchData.resolution_summary : String(c.resolution_summary || '').trim();
+    if (needsReason && reason.length < MIN_REASON_LENGTH) {
+      return res.status(400).json({
+        error: `Please write a resolution summary or reason (at least ${MIN_REASON_LENGTH} characters) before marking this complaint ${patchData.status}. The elderly person and family will see it.`,
+        code: 'reason_required',
+      });
+    }
   }
 
   if (!Object.keys(patchData).length) {
@@ -588,6 +672,10 @@ r.patch('/complaints/:id', roles(...STAFF_ROLES), wrap(async (req, res) => {
 r.post('/complaints/:id/activities', roles(...STAFF_ROLES), wrap(async (req, res) => {
   const c = await get('complaints', req.params.id);
   if (!c) return res.status(404).json({ error: 'Complaint not found' });
+  if (!staffCanSee(req.user, c)) {
+    await audit(req.user.id, 'authorization_denied', 'complaints', c.id, { role: req.user.role, reason: 'admin_only_complaint' });
+    return res.status(403).json({ error: 'Complaints about staff conduct are handled by administrators only' });
+  }
 
   const err = requireFields(req.body, ['message']);
   if (err) return res.status(400).json({ error: err });
@@ -640,6 +728,62 @@ r.post('/complaints/:id/activities', roles(...STAFF_ROLES), wrap(async (req, res
       is_internal: finalInternal,
       actor_name: req.user.name,
       actor_role: req.user.role,
+    },
+  });
+}));
+
+// ---------- Reply from the elderly person or a linked family member ----------
+// Lets them answer "Additional information requested" (or add details) on their own complaint.
+r.post('/complaints/:id/replies', roles('elderly', 'family'), wrap(async (req, res) => {
+  const c = await get('complaints', req.params.id);
+  if (!c) return res.status(404).json({ error: 'Complaint not found' });
+  if (!(await canReadComplaint(req.user, c))) {
+    await audit(req.user.id, 'authorization_denied', 'complaints', c.id, { role: req.user.role, reason: 'reply_unowned_complaint' });
+    return res.status(403).json({ error: 'You do not have permission to reply to this complaint' });
+  }
+  if (c.status === 'Closed') return res.status(400).json({ error: 'This complaint is closed. Please submit a new complaint if you still need help.' });
+  const message = String(req.body?.message || '').trim().slice(0, 2000);
+  if (message.length < 2) return res.status(400).json({ error: 'Please write your reply.' });
+
+  const activity = await insert('complaint_activities', {
+    complaint_id: c.id,
+    actor_id: req.user.id,
+    activity_type: 'user_reply',
+    is_internal: 'false',
+    previous_status: c.status,
+    new_status: c.status,
+    message,
+  });
+  await update('complaints', c.id, { updated_at: new Date().toISOString() });
+
+  // Tell the assigned staff member, or (if unassigned) every staff member allowed to see it.
+  let staffIds;
+  const assignee = c.assigned_to ? await get('users', c.assigned_to) : null;
+  if (assignee && assignee.status === 'active' && staffCanSee(assignee, c)) staffIds = [assignee.id];
+  else {
+    staffIds = (await all('users'))
+      .filter((u) => STAFF_ROLES.includes(u.role) && u.status === 'active' && staffCanSee(u, c))
+      .map((u) => u.id);
+  }
+  await notifyOnce(
+    staffIds,
+    'complaint_reply',
+    'Reply on a complaint',
+    `New reply on complaint ${c.complaint_reference}.`,
+    'complaints',
+    `${c.id}:reply:${activity.id}`
+  );
+  await audit(req.user.id, 'complaint_reply', 'complaints', c.id, { reference: c.complaint_reference });
+
+  res.status(201).json({
+    activity: {
+      id: activity.id,
+      complaint_id: c.id,
+      activity_type: 'user_reply',
+      is_internal: false,
+      message,
+      actor_name: req.user.name,
+      created_at: activity.created_at,
     },
   });
 }));

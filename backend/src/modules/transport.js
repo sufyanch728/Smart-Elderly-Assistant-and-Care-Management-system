@@ -4,6 +4,9 @@ import { futureScheduleError } from '../schedule.js';
 import { auth,canAccessElderly,canManageElderly,caregiverOf,elderlyUserId,familyUserIds,isStaff,notifyRoles,notifyUsers,pick,requireFields,roles,scopedAll,wrap,audit } from '../shared.js';
 const r=Router(); r.use(auth);
 const STATUSES=['Submitted','Assigned','In Progress','Completed','Cancelled'];
+// Allowed status changes (same status = no change). Completed and Cancelled trips are final.
+const TRANSITIONS={Submitted:['Assigned','In Progress','Cancelled'],Assigned:['In Progress','Completed','Cancelled'],'In Progress':['Completed','Cancelled'],Completed:[],Cancelled:[]};
+const CAREGIVER_STATUSES=['In Progress','Completed'];
 // Adds elderly_name and, when a caregiver is assigned, caregiver_name (trips without a caregiver,
 // including older records that only have assigned_provider, get caregiver_name '').
 async function enrichAll(rows){
@@ -50,9 +53,12 @@ r.patch('/transport/:id',roles('coordinator','admin','caregiver'),wrap(async(req
   } else {
     const cg=await caregiverOf(req.user); if(!cg||t.assigned_caregiver_id!==cg.id) return res.status(403).json({error:'This trip is not assigned to you'});
     patch=pick(req.body,['status','notes']);
+    if(patch.status!==undefined&&patch.status!==t.status&&!CAREGIVER_STATUSES.includes(patch.status)) return res.status(403).json({error:'Caregivers can only start or complete their trip.'});
   }
+  if(patch.assigned_provider!==undefined&&['Completed','Cancelled'].includes(t.status)) return res.status(400).json({error:`A ${t.status.toLowerCase()} trip cannot be assigned.`});
   if((patch.assigned_provider||patch.assigned_caregiver_id)&&!patch.status&&t.status==='Submitted')patch.status='Assigned';
   if(patch.status&&!STATUSES.includes(patch.status))return res.status(400).json({error:'Invalid transport status'});
+  if(patch.status&&patch.status!==t.status&&!(TRANSITIONS[t.status]||[]).includes(patch.status)) return res.status(400).json({error:`Cannot move a trip from ${t.status} to ${patch.status}.`,code:'invalid_transition'});
   const out=await update('transport_requests',t.id,patch);
   if(assigned) await notifyUsers([assigned.user.id],'transport_assigned','Transport trip assigned',`Trip to ${out.destination} on ${out.travel_date} at ${out.travel_time} (elderly pickup: ${out.pickup_location||'Home'}).`,'transport_requests',t.id);
   await notifyUsers([await elderlyUserId(t.elderly_id),...(await familyUserIds(t.elderly_id))],'transport_status','Transport updated',assigned?`Your trip to ${t.destination} on ${out.travel_date} at ${out.travel_time} has been assigned to caregiver ${assigned.user.name}.`:(patch.travel_date&&(out.travel_date!==t.travel_date||out.travel_time!==t.travel_time))?`Your trip to ${t.destination} is now on ${out.travel_date} at ${out.travel_time} (${out.status}).`:`Your trip to ${t.destination} is now ${out.status}.`,'transport_requests',t.id);
