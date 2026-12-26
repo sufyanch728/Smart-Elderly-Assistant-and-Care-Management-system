@@ -601,7 +601,8 @@ r.get('/reports/history', roles('admin', 'coordinator'), wrap(async (req, res) =
 // ---------- Audit Log ----------
 r.get('/audit-logs', roles('admin', 'coordinator'), wrap(async (req, res) => {
   const pageSize = Math.min(Math.max(parseInt(req.query.page_size) || 25, 1), 100);
-  let rows = await all('audit_logs');
+  const [allLogs, allUsers] = await Promise.all([all('audit_logs'), all('users')]);
+  let rows = [...allLogs];
   if (req.query.action) rows = rows.filter((a) => a.action === req.query.action);
   if (req.query.user_id) rows = rows.filter((a) => a.user_id === req.query.user_id || a.entity_id === req.query.user_id);
   const q = String(req.query.q || '').trim().toLowerCase();
@@ -610,8 +611,8 @@ r.get('/audit-logs', roles('admin', 'coordinator'), wrap(async (req, res) => {
   const total = rows.length;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(Math.max(parseInt(req.query.page) || 1, 1), pages);
-  const users = Object.fromEntries((await all('users')).map((u) => [u.id, u]));
-  const actions = [...new Set((await all('audit_logs')).map((a) => a.action))].sort();
+  const users = Object.fromEntries(allUsers.map((u) => [u.id, u]));
+  const actions = [...new Set(allLogs.map((a) => a.action))].sort();
   res.json({
     audit_logs: rows.slice((page - 1) * pageSize, page * pageSize).map((a) => ({
       ...a,
