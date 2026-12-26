@@ -114,7 +114,7 @@ function Tasks({user}){
   const {data,error,reload}=useData('/api/tasks'); const [notes,setNotes]=useState({});
   async function act(id,action){ try{await patch(`/api/tasks/${id}/status`,{action,notes:notes[id]}); reload();}catch(e){alert(e.message);} }
   return <div className="space-y-5"><h2 className="text-3xl font-black">{user.role==='caregiver'?'My Care Tasks':'Caregiver Tasks'}</h2>
-    {user.role==='caregiver'&&<Availability/>}
+    {user.role==='caregiver'&&<Availability user={user}/>}
     <div className="grid lg:grid-cols-2 gap-4">{(data?.tasks||[]).map(t=><article key={t.id} className="card space-y-2">
       <div className="flex justify-between"><h3 className="text-xl font-black">{t.category||'Care task'}</h3><Badge>{t.status}</Badge></div>
       <p>{t.description}</p><p className="text-slate-500">Elderly: <b>{t.elderly_name}</b>{t.address&&<> · {t.address}</>} · Caregiver: <b>{t.caregiver_name}</b></p>
@@ -126,7 +126,9 @@ function Tasks({user}){
         {t.status==='In Progress'&&<button className="btn-primary btn-small" onClick={()=>act(t.id,'complete')}>Complete task</button>}
       </div></article>)}</div>{!data?<LoadState error={error}/>:!data.tasks?.length&&<Empty text="No tasks assigned yet."/>}</div>;
 }
-function Availability(){ const [v,setV]=useState('available'); return <section className="card flex flex-col sm:flex-row gap-3 sm:items-end"><div className="flex-1"><Field label="My availability" options={['available','busy','offline']} value={v} onChange={e=>setV(e.target.value)}/></div>
+function Availability({user}){ const [v,setV]=useState('available');
+  useEffect(()=>{ let live=true; api('/api/caregivers').then(d=>{ const me=(d.caregivers||[]).find(c=>c.user_id===user.id||c.user?.id===user.id); if(live&&me?.availability) setV(me.availability); }).catch(()=>{}); return()=>{ live=false; }; },[user.id]);
+  return <section className="card flex flex-col sm:flex-row gap-3 sm:items-end"><div className="flex-1"><Field label="My availability" options={['available','busy','offline']} value={v} onChange={e=>setV(e.target.value)}/></div>
   <button className="btn-primary" onClick={async()=>{try{await patch('/api/caregivers/me/availability',{availability:v});alert('Availability updated.');}catch(e){alert(e.message);}}}>Save availability</button></section>; }
 
 function Medications({profiles}){
@@ -148,8 +150,8 @@ function Medications({profiles}){
       {m.last_record&&<p className="text-slate-500">Last: {m.last_record.status} at {new Date(m.last_record.recorded_at).toLocaleString()}</p>}
       <div className="flex flex-wrap gap-2"><button className="btn-primary btn-small" onClick={()=>record(m.id,'taken')}>✓ Mark taken</button>
       <button className="btn-light btn-small" onClick={()=>record(m.id,'skipped')}>Mark skipped</button>
-      <button className="btn-light btn-small" onClick={async()=>{const t=prompt('New reminder time (HH:MM)',m.schedule_time);if(t){await put(`/api/medications/${m.id}`,{schedule_time:t});reload();}}}>Edit time</button>
-      <button className="btn-light btn-small" onClick={async()=>{if(confirm('Delete this medication?')){await del(`/api/medications/${m.id}`);reload();}}}>Delete</button></div></article>)}</div>
+      <button className="btn-light btn-small" onClick={async()=>{const t=prompt('New reminder time (HH:MM, 24-hour)',m.schedule_time);if(t===null)return;const v=t.trim();if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)){alert('Please enter the time as HH:MM (24-hour), for example 08:00.');return;}try{await put(`/api/medications/${m.id}`,{schedule_time:v});reload();}catch(e){alert(e.message);}}}>Edit time</button>
+      <button className="btn-light btn-small" onClick={async()=>{if(confirm('Delete this medication?')){try{await del(`/api/medications/${m.id}`);reload();}catch(e){alert(e.message);}}}}>Delete</button></div></article>)}</div>
     {!data?<LoadState error={error}/>:!data.medications?.length&&<Empty text="No medications yet."/>}</div>;
 }
 // Appointments: read-only reminders for everyone who can see them, plus a clearly separate
@@ -338,11 +340,11 @@ function Transport({user,profiles}){
       <p className="text-sm">Caregiver: {t.caregiver_name?<b>{t.caregiver_name}</b>:<span className="text-brand-muted">Not assigned yet</span>}</p>
       {staff&&<div className="flex flex-wrap gap-2">
         {!['Completed','Cancelled'].includes(t.status)&&<TripCaregiverAssign trip={t} caregivers={cgState.list} loadError={cgState.error} onDone={m=>{setTripMsg(m);reload();}}/>}
-        <button className="btn-light btn-small" onClick={async()=>{const p=prompt('Transport provider / driver name',t.assigned_provider||'');if(p){await patch(`/api/transport/${t.id}`,{assigned_provider:p,status:'Assigned'});reload();}}}>Assign provider</button>
+        <button className="btn-light btn-small" onClick={async()=>{const p=prompt('Transport provider / driver name',t.assigned_provider||'');if(p&&p.trim()){try{await patch(`/api/transport/${t.id}`,t.status==='Submitted'?{assigned_provider:p.trim(),status:'Assigned'}:{assigned_provider:p.trim()});reload();}catch(e){alert(e.message);}}}}>Assign provider</button>
         {!['Completed','Cancelled'].includes(t.status)&&<button className="btn-light btn-small" onClick={()=>reschedule(t)}>Reschedule</button>}
-        <button className="btn-light btn-small" onClick={async()=>{await patch(`/api/transport/${t.id}`,{status:'In Progress'});reload();}}>Start trip</button>
-        <button className="btn-light btn-small" onClick={async()=>{await patch(`/api/transport/${t.id}`,{status:'Completed'});reload();}}>Complete</button>
-        <button className="btn-light btn-small" onClick={async()=>{await patch(`/api/transport/${t.id}`,{status:'Cancelled'});reload();}}>Cancel</button></div>}
+        <button className="btn-light btn-small" onClick={async()=>{try{await patch(`/api/transport/${t.id}`,{status:'In Progress'});reload();}catch(e){alert(e.message);}}}>Start trip</button>
+        <button className="btn-light btn-small" onClick={async()=>{try{await patch(`/api/transport/${t.id}`,{status:'Completed'});reload();}catch(e){alert(e.message);}}}>Complete</button>
+        <button className="btn-light btn-small" onClick={async()=>{if(!confirm(`Cancel the trip to ${t.destination}?`))return;try{await patch(`/api/transport/${t.id}`,{status:'Cancelled'});reload();}catch(e){alert(e.message);}}}>Cancel</button></div>}
     </article>)}</div>{!data?<LoadState error={error}/>:!data.trips?.length&&<Empty text="No transport requests yet."/>}</div>;
 }
 const fmtTime=t=>{ const [h,m]=t.split(':').map(Number); return `${h%12||12}:${String(m).padStart(2,'0')} ${h>=12?'PM':'AM'}`; };
@@ -350,16 +352,16 @@ function quickDateLabel(d,today){ if(d===today) return 'Today'; if(d===addDays(t
 function Notifications(){
   const {data,error,reload}=useData('/api/notifications'); const prefs=useData('/api/notification-preferences');
   const p=prefs.data?.preferences||{};
-  async function toggle(k){ await put('/api/notification-preferences',{[k]:p[k]==='true'?'false':'true'}); prefs.reload(); }
+  async function toggle(k){ try{ await put('/api/notification-preferences',{[k]:p[k]==='true'?'false':'true'}); prefs.reload(); }catch(e){ alert(e.message); } }
   return <div className="space-y-5"><div className="flex flex-wrap justify-between gap-3"><h2 className="text-3xl font-black">🔔 Notifications</h2>
-    <button className="btn-light btn-small" onClick={async()=>{await post('/api/notifications/read-all');reload();}}>Mark all read</button></div>
+    <button className="btn-light btn-small" onClick={async()=>{try{await post('/api/notifications/read-all');reload();}catch(e){alert(e.message);}}}>Mark all read</button></div>
     <section className="card"><h3 className="text-xl font-black mb-3">Notification preferences</h3><div className="grid sm:grid-cols-2 gap-3">
       {[['request_updates','Request updates'],['medication_reminders','Medication reminders'],['appointment_reminders','Appointment reminders'],['emergency_alerts','Emergency alerts'],['transport_updates','Transport updates']].map(([k,label])=>
       <label key={k} className="flex items-center gap-3 text-lg font-semibold"><input type="checkbox" className="w-6 h-6 accent-emerald-700" checked={p[k]==='true'} onChange={()=>toggle(k)}/>{label}</label>)}
     </div></section>
     <div className="space-y-3">{(data?.notifications||[]).map(n=><article key={n.id} className={`card flex justify-between gap-3 ${n.status==='unread'?'border-l-8 border-l-accent':''}`}>
       <div><b className="text-lg">{n.title}</b><p>{n.message}</p><p className="text-sm text-slate-400">{new Date(n.created_at).toLocaleString()} · {n.type}</p></div>
-      <div className="text-right space-y-2"><Badge>{n.status}</Badge>{n.status==='unread'&&<button className="btn-light btn-small block" onClick={async()=>{await patch(`/api/notifications/${n.id}/read`);reload();}}>Mark read</button>}</div></article>)}</div>
+      <div className="text-right space-y-2"><Badge>{n.status}</Badge>{n.status==='unread'&&<button className="btn-light btn-small block" onClick={async()=>{try{await patch(`/api/notifications/${n.id}/read`);reload();}catch(e){alert(e.message);}}}>Mark read</button>}</div></article>)}</div>
     {!data?<LoadState error={error}/>:!data.notifications?.length&&<Empty text="No notifications."/>}</div>;
 }
 function Profile({user,profiles,reloadProfiles,onUserChange}){
@@ -481,10 +483,10 @@ function Admin({user}){
     {user.role==='admin'&&<section className="card space-y-4"><h3 className="text-xl font-black">Settings &amp; service categories</h3>
       {(settings.data?.settings||[]).map(x=><div key={x.id} className="flex flex-col sm:flex-row gap-2"><b className="sm:w-48">{x.key}</b>
         <input className="input flex-1" value={setting[x.key]??x.value} onChange={e=>setSetting({...setting,[x.key]:e.target.value})}/></div>)}
-      <button className="btn-primary btn-small" onClick={async()=>{await put('/api/settings',setting);alert('Settings saved.');settings.reload();}}>Save settings</button>
+      <button className="btn-primary btn-small" onClick={async()=>{try{await put('/api/settings',setting);alert('Settings saved.');settings.reload();}catch(e){alert(e.message);}}}>Save settings</button>
       <div className="flex flex-wrap gap-2">{(cats.data?.categories||[]).map(c=><span key={c.id} className="badge bg-primarylight text-primarydark">{c.name}</span>)}</div>
       <div className="flex gap-2"><input className="input" placeholder="New service category" value={cat} onChange={e=>setCat(e.target.value)}/>
-      <button className="btn-light" onClick={async()=>{await post('/api/categories',{name:cat});setCat('');cats.reload();}}>Add category</button></div></section>}
+      <button className="btn-light" onClick={async()=>{if(!cat.trim())return;try{await post('/api/categories',{name:cat.trim()});setCat('');cats.reload();}catch(e){alert(e.message);}}}>Add category</button></div></section>}
   </div>;
 }
 function States(){ return <div className="space-y-5"><h2 className="text-3xl font-black">UI States</h2><div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">

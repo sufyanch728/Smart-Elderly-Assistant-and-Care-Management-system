@@ -134,6 +134,8 @@ try {
   const sh = await run('stage-h-test.mjs', { API_BASE: resetBase, TEST_EMAIL_LOG: emailLogFile });
   console.log('\n=== Stage H.1: elderly/family appointments, Coordinator label, transport caregiver assignment ===');
   const sh1 = await run('stage-h1-test.mjs', { API_BASE: resetBase });
+  console.log('\n=== Audit fixes: authorization, data rules, error handling ===');
+  const af = await run('audit-fixes-test.mjs', { API_BASE: resetBase });
   console.log('\n=== Supabase Auth adapter & config matrix tests ===');
   const sa = await run('supabase-auth-adapter-test.mjs');
   console.log('\n=== Auth migration (AUTH_MODE=local provider) tests ===');
@@ -151,7 +153,7 @@ try {
     LOCAL_API_BASE: localAuthBase,
     TEST_AUTH_OTP_LOG: otpLogFile,
   });
-  code = a || s || m || cmp || emg || rep || crd || av || pr || sh || sh1 || sa || am || r3;
+  code = a || s || m || cmp || emg || rep || crd || av || pr || sh || sh1 || af || sa || am || r3;
   console.log(`\nOverall: ${code ? 'FAILED' : 'ALL PASSED'}`);
 } catch (e) { console.error(e.message); }
 finally {

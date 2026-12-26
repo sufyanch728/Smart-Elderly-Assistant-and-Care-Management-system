@@ -20,6 +20,7 @@ r.patch('/tasks/:id/status',roles(...TASK_ROLES),wrap(async(req,res)=>{
   const action=req.body.action||req.body.status;
   const map={accept:'Accepted',Accepted:'Accepted',start:'In Progress','In Progress':'In Progress',complete:'Completed',Completed:'Completed',cancel:'Cancelled',Cancelled:'Cancelled'};
   const status=map[action]; if(!status)return res.status(400).json({error:'Invalid task action'});
+  if(status==='Cancelled'&&req.user.role==='caregiver') return res.status(403).json({error:'Please ask the coordinator to cancel or reassign this task.'});
   const allowed={Assigned:['Accepted','Cancelled'],Accepted:['In Progress','Cancelled'],'In Progress':['Completed','Cancelled'],Completed:[],Cancelled:[]};
   if(!allowed[t.status]?.includes(status))return res.status(400).json({error:`Cannot move task from ${t.status} to ${status}`});
   const out=await update('caregiver_tasks',t.id,{status,notes:req.body.notes!==undefined?String(req.body.notes).slice(0,2000):t.notes,completed_at:status==='Completed'?new Date().toISOString():t.completed_at});

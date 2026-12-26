@@ -29,9 +29,9 @@ async function linkCheck(req,elderlyId){
   const hasUserId=req.body.user_id!==undefined;
   const hasLinkEmail=req.body.link_email!==undefined&&String(req.body.link_email||'').trim()!=='';
   if(!hasUserId&&!hasLinkEmail) return null;
-  if(hasUserId&&(req.body.user_id===''||req.body.user_id===null)&&!hasLinkEmail) return { user_id:null };
   const ownElderly=req.user.role==='elderly'&&(await elderlyContext(req.user)).includes(elderlyId);
-  if(!isStaff(req.user)&&!ownElderly) return { error:'Only the elderly person or a coordinator/admin can link a family account' };
+  if(!isStaff(req.user)&&!ownElderly) return { error:'Only the elderly person or a coordinator/admin can link or unlink a family account' };
+  if(hasUserId&&(req.body.user_id===''||req.body.user_id===null)&&!hasLinkEmail) return { user_id:null };
   let u=null;
   if(hasUserId&&req.body.user_id){
     u=await get('users',String(req.body.user_id));

@@ -941,6 +941,13 @@ r.patch('/emergency/:id/resolve', roles('caregiver', 'coordinator', 'admin', 'fa
   if (!(await canReadAlert(req.user, a))) {
     return res.status(403).json({ error: 'Not allowed to resolve this alert' });
   }
+  if (req.user.role === 'caregiver') {
+    const cg = await caregiverOf(req.user);
+    if (!cg || a.assigned_caregiver_id !== cg.id) {
+      await audit(req.user.id, 'authorization_denied', 'emergency_alerts', a.id, { reason: 'unassigned_caregiver_resolve' });
+      return res.status(403).json({ error: 'Only the caregiver assigned to this emergency can resolve it' });
+    }
+  }
   if (['Resolved', 'Closed'].includes(a.status)) {
     return res.status(400).json({ error: 'Alert is already resolved' });
   }

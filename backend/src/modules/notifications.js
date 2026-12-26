@@ -7,6 +7,7 @@ import {
   getUserNotificationPrefs,
   retryFailedEmailDeliveries,
 } from '../notificationService.js';
+import { nowInAppZone } from '../schedule.js';
 
 const r = Router();
 r.use(auth);
@@ -148,7 +149,7 @@ r.put('/notification-preferences', wrap(async (req, res) => {
 r.get('/reminders', wrap(async (req, res) => {
   const meds = await scopeRows(req.user, await all('medications'));
   const appts = await scopeRows(req.user, await all('appointments'));
-  const today = new Date().toISOString().slice(0, 10);
+  const today = nowInAppZone().date; // Asia/Karachi, like the rest of the scheduling code
   res.json({
     reminders: [
       ...meds.filter((m) => m.reminder_status === 'active').map((m) => ({
@@ -160,7 +161,7 @@ r.get('/reminders', wrap(async (req, res) => {
         time: m.schedule_time,
         elderly_id: m.elderly_id,
       })),
-      ...appts.filter((a) => a.status !== 'Cancelled' && a.appointment_date >= today).map((a) => ({
+      ...appts.filter((a) => !['Cancelled', 'Completed'].includes(a.status) && a.appointment_date >= today).map((a) => ({
         type: 'appointment',
         id: a.id,
         title: `Appointment: ${a.provider}`,
@@ -175,7 +176,7 @@ r.get('/reminders', wrap(async (req, res) => {
 
 // System-wide job: coordinators/admins only. Uses deduplication via notificationService.
 r.post('/scheduler/run', roles('coordinator', 'admin'), wrap(async (req, res) => {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = nowInAppZone().date;
   let created = 0;
   let skippedDuplicates = 0;
   const meds = (await all('medications')).filter((m) => m.reminder_status === 'active');
@@ -197,7 +198,7 @@ r.post('/scheduler/run', roles('coordinator', 'admin'), wrap(async (req, res) =>
     created += result.created;
     skippedDuplicates += result.skipped_duplicates;
   }
-  const appts = (await all('appointments')).filter((a) => a.appointment_date === today && a.status !== 'Cancelled');
+  const appts = (await all('appointments')).filter((a) => a.appointment_date === today && !['Cancelled', 'Completed'].includes(a.status));
   for (const a of appts) {
     const p = await get('elderly_profiles', a.elderly_id);
     if (!p) continue;

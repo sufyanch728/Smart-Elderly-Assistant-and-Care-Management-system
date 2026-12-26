@@ -50,6 +50,7 @@ const TYPE_TO_PREF = {
   complaint_resolved: 'complaint_updates',
   complaint_closed: 'complaint_updates',
   complaint_info_requested: 'complaint_updates',
+  complaint_reply: 'complaint_updates',
 };
 
 const TYPE_TO_EMAIL_PREF = {
@@ -69,6 +70,7 @@ const TYPE_TO_EMAIL_PREF = {
   complaint_resolved: 'email_complaints',
   complaint_closed: 'email_complaints',
   complaint_info_requested: 'email_complaints',
+  complaint_reply: 'email_complaints',
   medication_reminder: 'email_reminders',
   appointment_reminder: 'email_reminders',
 };

@@ -14,6 +14,7 @@ import {
   wrap,
 } from '../shared.js';
 import { buildCsv, buildPdf, buildXlsx } from '../exportUtils.js';
+import { isAdminOnlyComplaint } from './complaints.js';
 
 const r = Router();
 r.use(auth);
@@ -94,6 +95,10 @@ r.post('/feedback', roles('elderly', 'family', 'admin'), wrap(async (req, res) =
   if (!reqRow) return res.status(404).json({ error: 'Request not found' });
   if (!isStaff(req.user) && !(await canManageElderly(req.user, reqRow.elderly_id))) {
     return res.status(403).json({ error: 'You can only rate requests for your own profile' });
+  }
+  if (reqRow.status !== 'Completed') return res.status(400).json({ error: 'You can rate a request after it has been completed' });
+  if ((await all('feedback', { request_id: reqRow.id })).some((x) => x.submitted_by === req.user.id)) {
+    return res.status(409).json({ error: 'You have already rated this request', code: 'duplicate_feedback' });
   }
   const f = await insert('feedback', {
     request_id: reqRow.id,
@@ -435,7 +440,8 @@ async function buildReportDataset(reportType, user, query) {
 
   if (reportType === 'complaints') {
     // NEVER include internal investigation notes in exported complaint reports!
-    const rows = complaints.filter((c) => inDateRange(c.created_at, from, to) && (!query.status || c.status === query.status) && (!query.category || c.category === query.category));
+    // Complaints about staff conduct are admin-only: coordinators never export them.
+    const rows = complaints.filter((c) => (user.role === 'admin' || !isAdminOnlyComplaint(c)) && inDateRange(c.created_at, from, to) && (!query.status || c.status === query.status) && (!query.category || c.category === query.category));
     return {
       title: 'Complaint Management Report',
       subtitle: `Period: ${from} to ${to} (Internal notes excluded)`,

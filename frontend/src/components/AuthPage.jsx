@@ -577,6 +577,24 @@ export function AuthPage({ onLogin, notice = '' }) {
     sendResetCode();
   }
 
+  // "I already have a code": go to Step 2 WITHOUT requesting a new code, so a code that an
+  // administrator issued (or an earlier email) is not replaced. The server still verifies it.
+  function enterExistingCode() {
+    const email = form.email.trim();
+    if (!email || !isValidEmail(email)) {
+      setErrors({ email: email ? 'Please enter a valid email address.' : 'Please enter your email address first.' });
+      setBanner(null);
+      return;
+    }
+    setErrors({});
+    setCode('');
+    setResetTicket('');
+    setWrongTries(0);
+    setResendIn(0);
+    setResetStep(2);
+    setBanner({ text: 'Enter the 6-digit code you were given.', tone: 'info' });
+  }
+
   // Step 2: the server checks the code; only a verified code opens step 3.
   async function handleVerifyResetCode(e) {
     e.preventDefault();
@@ -967,6 +985,14 @@ export function AuthPage({ onLogin, notice = '' }) {
                       ) : (
                         'Request reset code'
                       )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={enterExistingCode}
+                      className="w-full min-h-[44px] text-sm font-semibold text-primary hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
+                    >
+                      I already have a code
                     </button>
                   </form>
                 )}
