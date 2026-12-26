@@ -1,6 +1,7 @@
 import React from 'react';
 import { Icon } from './Icons.jsx';
 import { splitAppointments } from '../time.js';
+import { fmtDateTime } from '../ui.jsx';
 
 export const ROLES = ['admin', 'coordinator', 'caregiver', 'family', 'elderly'];
 
@@ -33,13 +34,9 @@ export function useLocalNow(intervalMs = 30000) {
   return now;
 }
 
-// Date + time in the user's local time zone and their locale's 12/24-hour preference,
-// e.g. "Dec 26, 2026, 8:48 PM" (en-US) or "26 Dec 2026, 20:48" (en-GB).
+// Date + time in the user's local time zone, 12-hour clock: "26 Dec 2026, 9:04 PM" (same as fmtDateTime).
 export function fmtLocalDateTime(date) {
-  if (!date) return '—';
-  const d = date instanceof Date ? date : new Date(date);
-  if (Number.isNaN(d.getTime())) return '—';
-  return new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d);
+  return fmtDateTime(date);
 }
 
 export function getInitials(name = '') {

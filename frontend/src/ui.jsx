@@ -68,5 +68,9 @@ export function Pagination({page,pages,total,onPage,label='items'}){
       <button className="btn-light btn-small" disabled={page>=pages} onClick={()=>onPage(page+1)}>Next →</button></div></nav>;
 }
 export const fmtDate=d=>d?new Date(d).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}):'—';
-export const fmtDateTime=d=>d?new Date(d).toLocaleString(undefined,{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'—';
+// Date + time as "26 Dec 2026, 9:04 PM": 12-hour clock with AM/PM, in the user's own computer time zone
+// (no timeZone option, so the browser's local zone is used). en-US only supplies the month name and AM/PM.
+export const fmtDateTime=d=>{ if(!d) return '—'; const x=d instanceof Date?d:new Date(d); if(Number.isNaN(x.getTime())) return '—';
+  const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',hour12:true}).formatToParts(x).map(o=>[o.type,o.value]));
+  return `${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute} ${String(p.dayPeriod||'').toUpperCase()}`; };
 export function timeAgo(d){ if(!d) return 'Never'; const s=(Date.now()-new Date(d))/1000; if(s<60)return 'Just now'; if(s<3600)return `${Math.floor(s/60)} min ago`; if(s<86400)return `${Math.floor(s/3600)} h ago`; if(s<86400*30)return `${Math.floor(s/86400)} d ago`; return fmtDate(d); }
